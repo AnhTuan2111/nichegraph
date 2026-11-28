@@ -71,8 +71,10 @@ Agreed on 23 November 2026, changing the shape above:
   picks a name from [Phosphor](https://github.com/phosphor-icons/core) (MIT, an icon library shadcn/ui supports), and a
   type whose name is not in Phosphor falls back to a grey hexagon. Every icon, fixed or picked, is Phosphor's `fill`
   weight, so each type is a solid silhouette of its own; Lucide was tried first and dropped because its icons are
-  outlines only (owner, 2026-11-27). About five colours go to the most common types; the rest share grey and are told
-  apart by their icon (owner, 2026-11-27).
+  outlines only (owner, 2026-11-27). Icon colours are free, as long as they suit the topic: each topic takes a palette
+  of four colours from the Figma variable collection "Icon palette", picked to match what the icon shows (a gold trophy,
+  an orange flame). An icon in a warm colour casts a blue shadow and one in a cool colour a red shadow. Each topic has
+  at least ten to twenty icons (owner, 2026-11-29).
 - **Vietnamese interface first, English later.** Every label is in Vietnamese, with a button to switch language once the
   English version exists (owner, 2026-11-27).
 - **Red, white, blue and black,** after the colours of Spider-Man: Across the Spider-Verse (owner, 2026-11-27). Components
