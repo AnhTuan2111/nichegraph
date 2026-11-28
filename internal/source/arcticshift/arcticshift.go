@@ -65,12 +65,14 @@ func New(httpClient *http.Client, baseURL string) *Client {
 	return &Client{baseURL: strings.TrimRight(baseURL, "/"), http: httpClient, wait: sleep}
 }
 
-// SearchPosts returns the posts of one subreddit whose title or body matches query, newest first, without those
-// deleted or removed.
+// SearchPosts returns the posts of one subreddit whose title matches query, newest first, without those deleted or
+// removed. It searches titles, not bodies: on 2026-11-29 `query` (title and body) over all of r/VietNam timed out
+// even after a long pause, while `title` answered in seconds, as it did in the research note of 2026-11-28; the API
+// README advises a narrower filter when a query times out. A matching post's body and comments are still read.
 func (c *Client) SearchPosts(ctx context.Context, subreddit, query string) ([]Post, error) {
 	params := url.Values{}
 	params.Set("subreddit", subreddit)
-	params.Set("query", query)
+	params.Set("title", query)
 	params.Set("limit", strconv.Itoa(searchLimit))
 
 	var answer struct {

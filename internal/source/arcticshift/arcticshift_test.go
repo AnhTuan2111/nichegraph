@@ -99,7 +99,7 @@ func timeoutAnswer(reset string) answer {
 	return answer{status: http.StatusUnprocessableEntity, header: h, file: "timeout.json"}
 }
 
-// A search asks one subreddit for one query, reads the posts, and leaves out the 11 of the 25 recorded posts that
+// A search asks one subreddit for one query in titles, reads the posts, and leaves out the 11 of the 25 recorded posts that
 // were deleted or removed on Reddit.
 func TestSearchPostsReadsPostsAndLeavesOutDeletedOnes(t *testing.T) {
 	t.Parallel()
@@ -113,7 +113,7 @@ func TestSearchPostsReadsPostsAndLeavesOutDeletedOnes(t *testing.T) {
 	require.Len(t, r.requests, 1)
 	assert.Equal(t, "/api/posts/search", r.requests[0].URL.Path)
 	assert.Equal(t, "VietNam", r.requests[0].URL.Query().Get("subreddit"))
-	assert.Equal(t, "homestay", r.requests[0].URL.Query().Get("query"))
+	assert.Equal(t, "homestay", r.requests[0].URL.Query().Get("title"))
 	assert.Equal(t, "100", r.requests[0].URL.Query().Get("limit"))
 
 	first := posts[0]
