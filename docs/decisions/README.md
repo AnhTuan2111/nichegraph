@@ -6,4 +6,6 @@ ADR supersedes an earlier one, and each links to the other.
 A file is named `YYYY-MM-DD-<what-was-decided>.md` and holds: status, date and decision owner; context; decision;
 alternatives considered, with the reference each is learned from; consequences.
 
-No decision has been recorded yet.
+| Date | Decision | Status |
+| --- | --- | --- |
+| 2026-11-29 | [Keep Posts while their Topic exists](2026-11-29-keep-posts-while-their-topic-exists.md) | accepted |
