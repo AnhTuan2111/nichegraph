@@ -133,6 +133,10 @@ Agreed on 29 November 2026, for the hosted part ([research](research/2026-11-29-
   (`docs/specs/identity.md`). The same email arriving through Google is linked to the existing account only after the
   person confirms and proves they own it, Keycloak's first broker login flow. A new account must verify its email
   ([research](research/2026-11-29-one-person-many-sign-ins.md)) (owner, 2026-11-29).
+- **Topics stay on the person's machine for now.** Keeping them on the hub too was weighed: a graph with its links is
+  small to store, but the hub would then have to delete Reddit posts that were deleted on Reddit, and it could read
+  every person's questions. It waits until there is money to run it; then the machine and the hub each keep a full
+  copy, as every Git clone and GitHub do, so a person who loses every device gets their topics back (owner, 2026-11-29).
 
 ## Open questions
 
