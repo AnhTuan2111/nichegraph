@@ -114,13 +114,24 @@ Agreed on 28 November 2026, adding to the shape above:
 - **The model is reached as before** through the Runtime; a self-hosted model may replace it later, since NicheGraph
   only summarises and analyses, with no question answering (owner, 2026-11-28).
 
+Agreed on 29 November 2026, for the hosted part ([research](research/2026-11-29-hub.md)):
+
+- **Accounts are kept by [Keycloak](https://github.com/keycloak/keycloak),** which runs as several instances and is
+  fully open source (Apache-2.0); PocketBase was dropped because its single SQLite file cannot be shared by a second
+  instance, and Ory Kratos because its README sends business-critical use to a paid licence (owner, 2026-11-29).
+- **The program on the person's machine signs in through the browser and gets the answer back on `127.0.0.1`,** the
+  loopback redirect with PKCE that `gh auth login` also uses (`internal/authflow/flow.go`); the person pastes no code
+  (owner, 2026-11-29).
+- **A topic shared with friends follows any-sync's access list:** the topic has its own key, that key is encrypted for
+  each friend with the friend's public key, and removing a friend changes the key
+  (`commonspace/object/acl/aclrecordproto/protos/aclrecord.proto`) (owner, 2026-11-29).
+
 ## Open questions
 
 Each is decided with the owner, one at a time, and recorded in an issue.
 
 1. Which Go library drives the browser, once a source needs one; Reddit does not
    ([research](research/2026-11-28-reddit-access.md)).
-2. How a topic is shared with a friend without sending a link: each account would need a key pair so that a topic's
-   key can be encrypted for each friend (any-sync's access lists do this; not yet read in code).
+2. How friends find each other on the hub, and how a person who loses every device gets their keys back.
 3. What a phone does: the agent CLIs (Claude Code, Codex) do not run on a phone, so a phone either runs Runs through
    an API key or shows topics carried over from the person's computer.

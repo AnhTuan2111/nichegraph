@@ -5,6 +5,7 @@
 - What exists today: [ARCHITECTURE.md](ARCHITECTURE.md). Facts only, updated in the change that makes them true.
 - Goal, principles and the questions still open: [docs/vision.md](docs/vision.md). Intent, not fact.
 - Engineering rules: [docs/conventions.md](docs/conventions.md).
+- How Figma names become code names (colour tokens, components): [docs/design-system.md](docs/design-system.md).
 - What was studied, with sources: [docs/research/](docs/research/README.md). Reference clones live in `.tmp/` (git-ignored).
 - Why a decision was made: [docs/decisions/](docs/decisions/README.md).
 - Work and progress: GitHub issues on the repository, once it is published. There is no roadmap file.
