@@ -19,8 +19,10 @@ What the decision has to respect:
 - Reddit's [Data API Wiki](https://support.reddithelp.com/hc/en-us/articles/16160319875092): content deleted on Reddit
   must be deleted by whoever holds a copy, and Reddit recommends deleting stored user data within 48 hours
   ([research](../research/2026-11-28-reddit-access.md#reddits-rules)).
-- Arctic Shift re-reads content after 36 hours and can restore deleted text, marked `_meta.was_initially_deleted`
-  ([research](../research/2026-11-28-reddit-access.md#arctic-shift)).
+- Arctic Shift re-reads content after 36 hours and can restore deleted text
+  ([research](../research/2026-11-28-reddit-access.md#arctic-shift)). The research note names the mark
+  `_meta.was_initially_deleted`; the answers read on 2026-11-29 carry `_meta.was_deleted_later` instead: of 100
+  r/VietNam posts from before 2026-10-01, 22 had it, and 6 of those still had their text.
 - A post removed on Reddit comes back from Arctic Shift with `removed_by_category` set and its text replaced: on
   2026-11-29 `api/posts/search?subreddit=VietNam` returned post `1y7rwy7` with `removed_by_category: "moderator"` and
   `selftext: "[removed]"`.
@@ -32,7 +34,7 @@ What the decision has to respect:
 1. **What is kept.** For each Post a Topic uses, the columns issue #1 lists: Reddit id, parent, author, text, link,
    date and the advertising flag. Images, media and the rest of Arctic Shift's JSON are not kept.
 2. **Nothing deleted is stored.** When a Run fetches a post or comment whose author or text is `[deleted]` or
-   `[removed]`, whose `removed_by_category` is set, or whose `_meta.was_initially_deleted` is true, it is left out.
+   `[removed]`, whose `removed_by_category` is set, or whose `_meta.was_deleted_later` is true, it is left out.
 3. **How long.** Posts stay in the local file while their Topic exists. Deleting a Topic deletes its Posts, and the
    Authors no other Topic uses.
 4. **Checking again.** The Topic's stored Posts are read again by id when a Run of that Topic starts, and when the
