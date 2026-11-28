@@ -1,0 +1,13 @@
+# sqlc generates typed Go from the migrations and the queries; the generated code is committed and CI checks that it
+# matches (hypomnema's sqlc.yaml and sqlc-check). Run: go tool -modfile=tools/ci/go.mod sqlc generate
+version: "2"
+sql:
+  - engine: sqlite
+    schema: internal/store/migrations
+    queries: internal/store/queries
+    gen:
+      go:
+        package: db
+        out: internal/store/db
+        emit_empty_slices: true
+        emit_result_struct_pointers: false
