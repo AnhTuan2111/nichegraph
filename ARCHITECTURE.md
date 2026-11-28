@@ -15,6 +15,11 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   private to the user, and on Unix an existing file others can read is refused. Migrations in
   `internal/store/migrations` are applied on open with goose.
 - `internal/store/queries` holds the SQL; `internal/store/db` is the Go that sqlc generates from it, committed.
+- `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
+  answer against the schema (`santhosh-tekuri/jsonschema`). Two Runtimes exist: Claude Code (`claude -p` with the
+  schema, the prompt on stdin, the person's own settings, MCP servers and skills left out) and Codex (`codex exec
+  --output-schema`, read-only sandbox, in a temporary folder). `Plan` and `Extract` fill the prompts in
+  `internal/runtime/prompts`, compiled into the binary. Nothing calls them yet; the Run does (issue #5).
 
 ## Data
 
