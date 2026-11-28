@@ -1,0 +1,154 @@
+package runtime
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// systemPrompt replaces Claude Code's own, so a call carries only NicheGraph's prompt.
+const systemPrompt = "You are the model NicheGraph calls. Answer only with JSON that matches the given schema."
+
+// maxStderr caps how much of a CLI's error output goes into an error message.
+const maxStderr = 2000
+
+// ClaudeCode calls `claude -p` on the subscription logged in on the machine (issue #1, Runtime). The prompt goes in on
+// stdin and the answer comes back in the result's structured_output, checked by hand on 2026-11-29 with Claude Code
+// 2.1.332. The person's own settings, CLAUDE.md files, MCP servers and skills are left out: with them a one-line
+// question cost 0.26 USD in the CLI's accounting, without them 0.011 USD.
+type ClaudeCode struct {
+	// Path is the claude executable.
+	Path string
+}
+
+// Name implements Runtime.
+func (ClaudeCode) Name() string { return "claude-code" }
+
+// Run implements Runtime.
+func (c ClaudeCode) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, schema); err != nil {
+		return nil, fmt.Errorf("compacting the schema: %w", err)
+	}
+
+	args := []string{
+		"-p",
+		"--output-format", "json",
+		"--json-schema", compact.String(),
+		"--system-prompt", systemPrompt,
+		"--strict-mcp-config",
+		"--disable-slash-commands",
+		"--setting-sources", "",
+		"--no-session-persistence",
+		"--tools", "",
+	}
+
+	out, err := runCLI(ctx, c.Path, args, prompt, os.TempDir())
+	if err != nil {
+		return nil, err
+	}
+
+	var result struct {
+		IsError          bool            `json:"is_error"`
+		Subtype          string          `json:"subtype"`
+		Result           string          `json:"result"`
+		StructuredOutput json.RawMessage `json:"structured_output"`
+	}
+
+	if err := json.Unmarshal(out, &result); err != nil {
+		return nil, fmt.Errorf("%w: claude printed no JSON result: %w", ErrInvalidAnswer, err)
+	}
+
+	if result.IsError {
+		return nil, fmt.Errorf("claude answered with an error (%s): %s", result.Subtype, result.Result)
+	}
+
+	if len(result.StructuredOutput) == 0 || string(result.StructuredOutput) == "null" {
+		return nil, fmt.Errorf("%w: claude returned no structured output", ErrInvalidAnswer)
+	}
+
+	return result.StructuredOutput, nil
+}
+
+// Codex calls `codex exec` on the ChatGPT plan logged in on the machine. OpenAI documents this use: "If you use Codex
+// through Codex CLI ... you can also control it programmatically", including to "Integrate Codex within your own
+// application", and --output-schema "for automated workflows" (docs/research/2026-11-29-codex-from-a-program.md).
+// Checked by hand on 2026-11-29 with codex-cli 0.172.0.
+type Codex struct {
+	// Path is the codex executable.
+	Path string
+}
+
+// Name implements Runtime.
+func (Codex) Name() string { return "codex" }
+
+// Run implements Runtime. Codex reads the schema from a file and writes its last message to another, both in a
+// temporary folder that is also its working folder, so no project's AGENTS.md is read; its sandbox is read-only.
+func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
+	dir, err := os.MkdirTemp("", "nichegraph-codex-")
+	if err != nil {
+		return nil, fmt.Errorf("making a folder for codex: %w", err)
+	}
+
+	defer func() { _ = os.RemoveAll(dir) }()
+
+	schemaFile := filepath.Join(dir, "schema.json")
+	if err := os.WriteFile(schemaFile, schema, 0o600); err != nil {
+		return nil, fmt.Errorf("writing the schema: %w", err)
+	}
+
+	lastMessage := filepath.Join(dir, "answer.json")
+
+	args := []string{
+		"exec",
+		"--output-schema", schemaFile,
+		"--output-last-message", lastMessage,
+		"--skip-git-repo-check",
+		"--ephemeral",
+		"--ignore-user-config",
+		"--ignore-rules",
+		"--sandbox", "read-only",
+		"-c", "project_doc_max_bytes=0",
+		"--cd", dir,
+		"-",
+	}
+
+	if _, err := runCLI(ctx, c.Path, args, prompt, dir); err != nil {
+		return nil, err
+	}
+
+	answer, err := os.ReadFile(lastMessage) //nolint:gosec // The path is in a folder this function just made.
+	if err != nil {
+		return nil, fmt.Errorf("%w: codex wrote no answer: %w", ErrInvalidAnswer, err)
+	}
+
+	return bytes.TrimSpace(answer), nil
+}
+
+// runCLI runs an agent CLI with the prompt on stdin, in dir, and returns what it printed on stdout.
+func runCLI(ctx context.Context, path string, args []string, prompt, dir string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The executable is the Runtime the person chose.
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(prompt)
+
+	var stdout, stderr bytes.Buffer
+
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if len(msg) > maxStderr {
+			msg = msg[len(msg)-maxStderr:]
+		}
+
+		return nil, fmt.Errorf("running %s: %w: %s", filepath.Base(path), err, msg)
+	}
+
+	return stdout.Bytes(), nil
+}
