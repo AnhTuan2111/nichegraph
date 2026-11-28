@@ -1,0 +1,122 @@
+name: CI
+
+# Learned from hypomnema's .github/workflows/ci.yml at 1de3b40: a docs-only change runs no job, the Go checks run side
+# by side, and one Required job is the check to wait for. Actions are pinned by commit, as hypomnema pins them.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CI_TOOL: go tool -modfile=tools/ci/go.mod
+
+jobs:
+  # Documentation is pushed straight to main (AGENTS.md); a change of documentation alone runs none of the jobs below.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - '!docs/**'
+              - '!**/*.md'
+
+  static:
+    name: Static
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/ci/go.sum
+      - name: gofmt
+        run: |
+          files="$(gofmt -l cmd internal)"
+          test -z "$files" || { printf 'gofmt needed:\n%s\n' "$files"; exit 1; }
+      - name: go mod tidy
+        run: |
+          go mod tidy -diff
+          cd tools/ci && go mod tidy -diff
+      - name: go vet
+        run: go vet ./...
+      - name: golangci-lint
+        run: $CI_TOOL golangci-lint run ./...
+      # The generated queries are committed and must be what sqlc generates from the migrations and queries.
+      - name: sqlc
+        run: |
+          CGO_ENABLED=0 $CI_TOOL sqlc generate
+          git diff --exit-code -- internal/store/db
+          test -z "$(git status --porcelain -- internal/store/db)" || \
+            { echo 'sqlc generated files that are not committed'; exit 1; }
+      - name: govulncheck
+        run: $CI_TOOL govulncheck ./...
+
+  unit:
+    name: Unit
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: go test
+        run: go test ./...
+
+  race:
+    name: Race
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: go test -race
+        run: go test -race ./...
+
+  # The one check to wait for: it passes when no job failed, the skipped ones of a documentation change included.
+  required:
+    name: Required
+    needs: [changes, static, unit, race]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case " $RESULTS " in
+            *" failure "*|*" cancelled "*) exit 1 ;;
+          esac

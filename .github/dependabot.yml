@@ -1,0 +1,19 @@
+# Dependency updates, learned from hypomnema's .github/dependabot.yml at 1de3b40: weekly, minor and patch updates grouped
+# per ecosystem, a major version alone, security updates grouped too. CI checks each one like any other pull request.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directories: ["/", "/tools/ci"]
+    schedule: { interval: weekly }
+    groups:
+      go:
+        update-types: [minor, patch]
+      go-security:
+        applies-to: security-updates
+        patterns: ["*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        update-types: [minor, patch]

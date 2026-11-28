@@ -1,0 +1,109 @@
+# hypomnema's curated set (.golangci.yml at 1de3b40, itself from Omnara's), correctness first, without the linters of
+# its own boundaries. The version is pinned in tools/ci/go.mod. Run: go tool -modfile=tools/ci/go.mod golangci-lint run
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    - asasalint
+    - bidichk
+    - bodyclose
+    - containedctx
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - durationcheck
+    - errchkjson
+    - errname
+    - errorlint
+    - exhaustive
+    - forcetypeassert
+    - gocheckcompilerdirectives
+    - gomoddirectives
+    - gosec
+    - intrange
+    - lll
+    - makezero
+    - misspell
+    - nilerr
+    - nilnil
+    - noctx
+    - nolintlint
+    - predeclared
+    - rowserrcheck
+    - sloglint
+    - sqlclosecheck
+    - testifylint
+    - tparallel
+    - unconvert
+    - usestdlibvars
+    - usetesting
+    - wastedassign
+  settings:
+    staticcheck:
+      checks: [all, -QF*, -ST1000]
+    errorlint:
+      errorf: true
+      asserts: true
+      comparison: true
+    exhaustive:
+      default-signifies-exhaustive: true
+    misspell:
+      locale: US
+    lll:
+      line-length: 120
+      tab-width: 1
+    rowserrcheck:
+      packages: [database/sql]
+    sloglint:
+      attr-only: true
+    nolintlint:
+      require-specific: true
+      require-explanation: true
+    gomoddirectives:
+      toolchain-forbidden: true
+    depguard:
+      rules:
+        banned:
+          list-mode: lax
+          deny:
+            - pkg: "math/rand$"
+              desc: use crypto/rand
+            - pkg: github.com/pkg/errors
+              desc: use errors and fmt.Errorf with %w
+            - pkg: "log$"
+              desc: use log/slog
+            - pkg: github.com/stretchr/testify/mock
+              desc: hand-write fakes at the boundary; only require and assert are used
+            - pkg: github.com/stretchr/testify/suite
+              desc: tests are plain functions; only require and assert are used
+        sql_in_the_store:
+          list-mode: lax
+          files: [$all, "!**/internal/store/**"]
+          deny:
+            - pkg: modernc.org/sqlite
+              desc: open the database with internal/store, which sets and checks the pragmas and permissions
+            - pkg: database/sql
+              desc: SQL belongs to internal/store
+  exclusions:
+    generated: strict
+    rules:
+      - linters: [lll]
+        source: '^\s*(//|"|`)'
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/AnhTuan2111/nichegraph
