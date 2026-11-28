@@ -11,7 +11,7 @@ Every colour in a design is a Figma variable, and each variable declares its CSS
 
 | Figma collection | Figma name | CSS variable | Tailwind class |
 |---|---|---|---|
-| Theme | `background`, `foreground`, `card`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `ring`, `chart-1` to `chart-4` | the same name with `--`, e.g. `--primary` | shadcn/ui's, e.g. `bg-primary`, `text-muted-foreground` |
+| Theme | `background`, `foreground`, `card`, `primary`, `primary-foreground`, `secondary`, `muted`, `muted-foreground`, `accent`, `border`, `ring`, `destructive`, `chart-1` to `chart-4` | the same name with `--`, e.g. `--primary` | shadcn/ui's, e.g. `bg-primary`, `text-muted-foreground` |
 | Theme | `radius` | `--radius` | `rounded-md` and its siblings, as shadcn/ui derives them |
 | Icon palette | `icon/<colour>` (red, blue, sky, white, grey, magenta, violet, cyan, teal, lime, yellow, orange, brown) | `--icon-<colour>`, e.g. `--icon-red` | `fill-icon-red`, after mapping the variables in `@theme` |
 

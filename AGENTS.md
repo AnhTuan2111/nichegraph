@@ -24,6 +24,9 @@
 - **Ask first** before: writing code for a design that has not been approved; anything outward-facing, shared or hard
   to undo (creating the GitHub repository, pushing, opening or merging a pull request, deleting, spending money);
   logging in to or automating a social account; choosing between designs; widening the scope of an issue.
+- **No code before the owner has walked through the flow.** Before any code, the owner reviews the flow it builds
+  (the screens in Figma and their prototype for what a person sees, the steps written in the issue for the rest) and
+  says it may be coded (owner, 2026-11-29).
 - **Act without asking** on: anything the owner approved in this conversation and its obvious follow-ups (tests,
   fixing CI, updating docs); reading, searching and cloning references into `.tmp/`.
 - When in doubt about scope, do the smaller thing and say what was left out.

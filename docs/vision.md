@@ -93,8 +93,9 @@ Agreed on 23 November 2026, changing the shape above:
 
 Agreed on 28 November 2026, adding to the shape above:
 
-- **Everyone signs in, data stays on each person's machine.** Anyone can sign in, research their own topics, share a
-  topic with others and add friends to see their topics. Fetched posts and graphs are kept on the person's own
+- **Signing in is optional, data stays on each person's machine.** The app researches topics without an account;
+  signing in is needed only to add friends and share topics (owner, 2026-11-29). Anyone can sign in, research their
+  own topics, share a topic with others and add friends to see their topics. Fetched posts and graphs are kept on the person's own
   machine, as Zalo keeps messages on the device, so that hosting costs little; a hosted server keeps only accounts,
   their sign-in data and what is needed to share. The core stays open source, so anyone can run all of it on their
   own machine or server and keep their own data (owner, 2026-11-28).
@@ -125,6 +126,13 @@ Agreed on 29 November 2026, for the hosted part ([research](research/2026-11-29-
 - **A topic shared with friends follows any-sync's access list:** the topic has its own key, that key is encrypted for
   each friend with the friend's public key, and removing a friend changes the key
   (`commonspace/object/acl/aclrecordproto/protos/aclrecord.proto`) (owner, 2026-11-29).
+
+- **One person is one person, however they sign in.** The hub trusts Keycloak only; Google and other providers are
+  brokered inside Keycloak, and a passkey or a password belongs to the Keycloak account. The hub maps the exact
+  `(issuer, subject)` pair to its own person id and keeps everything by that id, never by email, as MemoryOS does
+  (`docs/specs/identity.md`). The same email arriving through Google is linked to the existing account only after the
+  person confirms and proves they own it, Keycloak's first broker login flow. A new account must verify its email
+  ([research](research/2026-11-29-one-person-many-sign-ins.md)) (owner, 2026-11-29).
 
 ## Open questions
 
