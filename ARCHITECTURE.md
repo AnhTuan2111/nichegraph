@@ -22,21 +22,41 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   (HTTP 429) or a timeout answer (HTTP 422, "Timeout. Maybe slow down a bit") is retried after the seconds in
   `X-RateLimit-Reset`, at most a minute, four attempts in all. Posts and comments deleted or removed on Reddit are
   left out. A tree with comments collapsed past the limit returns the comments read and an error (`ErrIncomplete`).
-  Nothing calls it yet; the Run does (issue #5).
+  `Gone` reads posts and comments again by id (`/api/posts/ids`, `/api/comments/ids`, 500 a request) and names those
+  now deleted or removed.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
   answer against the schema (`santhosh-tekuri/jsonschema`). Two Runtimes exist: Claude Code (`claude -p` with the
   schema, the prompt on stdin, the person's own settings, MCP servers and skills left out) and Codex (`codex exec
   --output-schema`, read-only sandbox, in a temporary folder). `Plan` and `Extract` fill the prompts in
-  `internal/runtime/prompts`, compiled into the binary. Nothing calls them yet; the Run does (issue #5).
+  `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 5 subreddits, not the very large
+  ones, and at most 10 short keywords, most important first.
+- `internal/run`: drives a Run. It reads the Topic's Posts again by id when the last check is over 48 hours old and
+  deletes those gone from Reddit with what rests on them alone; asks the model for a plan; searches keyword by keyword,
+  each in every subreddit, one request at a time, at most 20 searches, stopping after 10 in a row that found no new
+  Post; skips a failed search and fails the Run only when every search failed; reads the comment trees of at most 100
+  new Posts; flags advertising by a phone number or words such as "inbox", "zalo"; sends threads to the model in
+  batches of about 2,400 tokens (characters divided by 3); and stores each batch's Posts with the graph taken from
+  them in one transaction, merging an Entity of the same normalised name and type and dropping any item that names a
+  Post outside its batch or an unknown Entity. Progress goes to an in-process `Hub`, which drops events for a reader
+  that falls behind. Nothing starts a Run yet; the web app does (issue #6).
 
 ## Data
 
 | Table | Holds |
 | --- | --- |
-| `topics` | id, title, created time |
+| `topics` | id, title, created time, when its Posts were last read again by id |
 | `runs` | id, Topic, question, Runtime (`claude-code`, `codex`, `gemini-api`), status (`running`, `succeeded`, `failed`), error of a failed Run, start and end times |
+| `searches` | each search of a Run: subreddit, keyword, Posts found, new Posts, error |
+| `authors` | Reddit user names, shared by every Topic |
+| `posts` | a Topic's posts and comments: Reddit id, parent, Author, text, link, date, advertising flag |
+| `entities` | name, normalised name, type, icon, description; one per normalised name and type in a Topic |
+| `relationships` | two Entities and a description; one per pair in a Topic |
+| `claims` | an Entity and a text; one per normalised text about an Entity |
+| `entity_posts`, `relationship_posts`, `claim_posts` | the Posts behind each item |
 
-Deleting a Topic deletes its Runs. Times are Unix milliseconds. What is kept of Posts, once they are stored, follows
+Every Post, Entity, Relationship, Claim and link records the Run that added it; deleting a Run undoes it, since every
+`run_id` cascades. Deleting a Topic deletes its Runs and everything they added. A Claim's count is the number of
+distinct Authors behind it. Times are Unix milliseconds. What is kept of Posts, once they are stored, follows
 [the ADR on keeping Posts](docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md).
 
 ## Checks
