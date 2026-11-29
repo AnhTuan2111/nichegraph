@@ -38,7 +38,9 @@ func TestMigrationMapsOldTypesByTheirIcon(t *testing.T) {
 			(1, 1, 'Tam Đảo', 'tam đảo', 'place', '', ''),
 			(1, 1, 'Vườn quốc gia', 'vườn quốc gia', 'park', 'tree', ''),
 			(1, 1, 'Bến xe', 'bến xe', 'bus-station', 'bus', ''),
-			(1, 1, 'Trang web', 'trang web', 'site', 'browser', '');`)
+			(1, 1, 'Trang web', 'trang web', 'site', 'browser', ''),
+			(1, 1, 'Rừng thông', 'rừng thông', 'tree', 'tree', ''),
+			(1, 1, 'Rừng Thông', 'rừng thông', 'park', 'tree', '');`)
 	require.NoError(t, err)
 
 	_, err = p.UpTo(t.Context(), 5)
@@ -58,7 +60,10 @@ func TestMigrationMapsOldTypesByTheirIcon(t *testing.T) {
 	}
 
 	require.NoError(t, rows.Err())
+	// "Rừng Thông" would clash with "Rừng thông" as a "tree" of the same name, so it keeps "park", which is not a key and
+	// is drawn as "other", as the migration's header says.
 	assert.Equal(t, map[string]string{
 		"Tam Đảo": "place", "Vườn quốc gia": "tree", "Bến xe": "route", "Trang web": "other",
+		"Rừng thông": "tree", "Rừng Thông": "park",
 	}, got)
 }
