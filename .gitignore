@@ -5,3 +5,7 @@
 .env
 *.cookies
 browser-profile/
+
+# The front end build, embedded by web/embed.go; only the placeholder is committed
+web/dist/*
+!web/dist/.gitkeep
