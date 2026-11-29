@@ -79,6 +79,37 @@ jobs:
             { echo 'sqlc generated files that are not committed'; exit 1; }
       - name: govulncheck
         run: $CI_TOOL govulncheck ./...
+      # The front end's TypeScript bindings are committed and must be what Wails generates from internal/app.
+      - name: Wails bindings
+        run: |
+          $CI_TOOL wails3 generate bindings -clean=true -ts -i -d web/src/bindings ./cmd/nichegraph
+          git diff --exit-code -- web/src/bindings
+          test -z "$(git status --porcelain -- web/src/bindings)" ||             { echo 'wails3 generated bindings that are not committed'; exit 1; }
+
+  # The desktop app's front end (web/), as hypomnema's web job: install from the lock file, lint, type check, build.
+  web:
+    name: Web
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm build
 
   unit:
     name: Unit
@@ -119,7 +150,7 @@ jobs:
   # The one check to wait for: it passes when no job failed, the skipped ones of a documentation change included.
   required:
     name: Required
-    needs: [changes, static, unit, race]
+    needs: [changes, static, unit, race, web]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 1
