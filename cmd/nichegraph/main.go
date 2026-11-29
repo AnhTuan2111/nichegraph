@@ -156,13 +156,19 @@ func serve(ctx context.Context, st *store.Store) error {
 	tray.SetMenu(menu)
 	tray.OnClick(show)
 
-	if err := wailsApp.Run(); err != nil {
-		return fmt.Errorf("running the app: %w", err)
-	}
+	runErr := wailsApp.Run()
+
+	// The window's loop has ended, so nothing may call Wails any more: a Run ending now must not ask whether the window
+	// is visible or quit the app, which would wait forever on the loop (CodeRabbit on #15).
+	runs.OnEmpty(nil)
 
 	// Quitting cancels the Runs going; each records itself as failed before the database closes.
 	cancel()
 	runs.Wait()
+
+	if runErr != nil {
+		return fmt.Errorf("running the app: %w", runErr)
+	}
 
 	return nil
 }

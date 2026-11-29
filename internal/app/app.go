@@ -138,10 +138,15 @@ func (r *Runs) start(topicID int64, question, runtimeName string) error {
 		unsubscribe()
 		<-forwarded
 
-		// A Run that could not be started or finished in the store sends no last event; the window still learns it
-		// failed (CodeRabbit on #15).
-		if err != nil && !ended {
+		// A Run that could not be started or finished in the store sends no last event either.
+		// The hub drops events for a reader that falls behind, the last one included; the window still learns how the
+		// Run ended (CodeRabbit on #15).
+		switch {
+		case ended:
+		case err != nil:
 			r.emit(RunEvent, run.Event{TopicID: topicID, RunID: runID, Step: run.StepFailed, Message: err.Error()})
+		default:
+			r.emit(RunEvent, run.Event{TopicID: topicID, RunID: runID, Step: run.StepDone})
 		}
 
 		r.mu.Lock()
