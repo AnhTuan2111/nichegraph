@@ -114,7 +114,7 @@ func serve(ctx context.Context, st *store.Store) error {
 		return err
 	}
 
-	// No system title bar: the window looks like the app in a browser, and the front end draws the minimise, maximise
+	// No system title bar: the window looks like the app in a browser, and the front end draws the minimize, maximize
 	// and close buttons and a strip to drag the window by (issue #31; Wails' examples/frameless).
 	window = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "NicheGraph", Width: 1280, Height: 800, MinWidth: 960, MinHeight: 600, URL: "/", Frameless: true,
