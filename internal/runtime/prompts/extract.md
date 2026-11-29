@@ -10,15 +10,15 @@ Rules:
   name as people write it, a type, and a one-line description from the posts.
 - One thing is one entity. If a post speaks of an entity already in the topic under another spelling ("Mây
   Homestay", "homestay Mây"), use the existing name. Existing entities are listed below.
-- An entity's type is one key from the list of types below, the one that says best what the thing is: a homestay
-  is "homestay", a town, a sight or an area is "place", a bus route is "route", a hotel is "hotel". Use "other" only
-  when no key fits.
+- An entity's type is one key from the list of types below. Each key says what it covers; pick the key that covers
+  what the thing is. A model, make or maker of a product takes the product's key: "Honda CRF150L" and "Honda" in a
+  talk about motorbikes are "motorbike", a phone model is "phone". Use "other" only when no key covers the thing.
 - A relationship links two entities by name, such as a homestay that lies in a town, with a one-line description.
 - A claim is one point people make about one entity, such as "clean rooms" or "the owner overcharges", written
   short, in the language of the question. Posts that make the same point share one claim, with all their ids.
 - Do not judge whether a post is advertising; that is done elsewhere.
 
-Types:
+Types, as key: what it covers:
 
 {{TYPES}}
 

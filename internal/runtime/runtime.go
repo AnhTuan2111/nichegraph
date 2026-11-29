@@ -109,7 +109,7 @@ func Extract(ctx context.Context, rt Runtime, in ExtractInput) (ExtractResult, e
 	}
 
 	prompt, err := fill("extract.md", map[string]string{
-		"{{TYPES}}":    strings.Join(nodetype.Keys(), ", "),
+		"{{TYPES}}":    nodetype.Prompt(),
 		"{{QUESTION}}": in.Question,
 		"{{ENTITIES}}": string(entities),
 		"{{POSTS}}":    string(posts),

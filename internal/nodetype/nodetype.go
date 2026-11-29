@@ -16,6 +16,9 @@ type Type struct {
 	Key string `json:"key"`
 	// Name is the Figma variant's name, in English ("Market stall").
 	Name string `json:"name"`
+	// Covers says what the model files under the type, so several kinds of thing share one icon ("markets, market
+	// stalls, street vendors").
+	Covers string `json:"covers"`
 	// Icon is the Phosphor icon in kebab-case ("basket").
 	Icon string `json:"icon"`
 	// Color is the icon's fill, an --icon-* token ("yellow").
@@ -54,14 +57,14 @@ func All() []Type {
 	return append([]Type(nil), all...)
 }
 
-// Keys returns every type's key, in the Figma file's order.
-func Keys() []string {
-	keys := make([]string, len(all))
+// Prompt lists every type for the model, one per line as "key: what it covers".
+func Prompt() string {
+	lines := make([]string, len(all))
 	for i, t := range all {
-		keys[i] = t.Key
+		lines[i] = "- " + t.Key + ": " + t.Covers
 	}
 
-	return keys
+	return strings.Join(lines, "\n")
 }
 
 // Lookup returns the type with the given key; a key not in the list, such as one the model made up or one stored
@@ -75,17 +78,10 @@ func Lookup(key string) Type {
 }
 
 // Normalize turns what the model wrote into a key: lower case, spaces and underscores as hyphens ("Market stall" and
-// "market_stall" are "market-stall"). It does not check that the key is in the list; Known does.
+// "market_stall" are "market-stall"). It does not check that the key is in the list.
 func Normalize(key string) string {
 	key = strings.ToLower(strings.TrimSpace(key))
 	key = strings.NewReplacer(" ", "-", "_", "-").Replace(key)
 
 	return key
-}
-
-// Known reports whether the key, once normalised, is in the list.
-func Known(key string) bool {
-	_, ok := byKey[Normalize(key)]
-
-	return ok
 }

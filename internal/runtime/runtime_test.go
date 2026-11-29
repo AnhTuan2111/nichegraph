@@ -89,7 +89,7 @@ func TestExtractSendsPostsAndEntitiesAndReadsTheGraph(t *testing.T) {
 	require.Len(t, result.Claims, 1)
 	assert.Equal(t, []string{"t3_a", "t1_b"}, result.Claims[0].PostIDs)
 	assert.Equal(t, "homestay", result.Entities[0].Type)
-	assert.Contains(t, rt.prompt, "homestay, place, route")
+	assert.Contains(t, rt.prompt, "- homestay: homestays, guesthouses")
 
 	assert.Contains(t, rt.prompt, `"id":"t1_b","parent_id":"t3_a"`)
 	assert.Contains(t, rt.prompt, `{"name":"Tam Đảo","type":"place"}`)

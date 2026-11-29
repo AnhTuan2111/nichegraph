@@ -20,6 +20,10 @@ func TestTypesAreWellFormed(t *testing.T) {
 			t.Errorf("%+v: key and icon must be kebab-case", ty)
 		}
 
+		if ty.Covers == "" {
+			t.Errorf("%q does not say what it covers", ty.Key)
+		}
+
 		if seen[ty.Key] {
 			t.Errorf("%q is listed twice", ty.Key)
 		}
