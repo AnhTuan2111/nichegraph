@@ -18,7 +18,8 @@ import (
 	"strings"
 
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // Registers the "sqlite" driver, pure Go, so the binary builds without cgo.
+	"modernc.org/sqlite" // Registers the "sqlite" driver, pure Go, so the binary builds without cgo.
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/AnhTuan2111/nichegraph/internal/store/db"
 )
@@ -191,4 +192,42 @@ func verify(ctx context.Context, conn *sql.DB) error {
 	}
 
 	return nil
+}
+
+// Tx runs fn in one transaction and commits it when fn returns nil; any error rolls everything back. A Run stores a
+// batch of Posts with the graph taken from them this way, so a failed batch leaves nothing half written (issue #5).
+func (s *Store) Tx(ctx context.Context, fn func(q *db.Queries) error) error {
+	tx, err := s.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("beginning a transaction: %w", err)
+	}
+
+	if err := fn(s.WithTx(tx)); err != nil {
+		return errors.Join(err, tx.Rollback())
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("committing: %w", err)
+	}
+
+	return nil
+}
+
+// NullString is s as a nullable column: NULL when s is empty. Packages outside the store fill query parameters with
+// it, so they need not import database/sql.
+func NullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
+}
+
+// NullInt64 is n as a nullable column that holds a value.
+func NullInt64(n int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: n, Valid: true}
+}
+
+// IsConflict says whether err is a UNIQUE constraint the database refused, such as a second Run going on one Topic
+// (runs_one_running).
+func IsConflict(err error) bool {
+	var e *sqlite.Error
+
+	return errors.As(err, &e) && e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }

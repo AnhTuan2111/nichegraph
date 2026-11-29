@@ -34,6 +34,8 @@ const (
 	maxPause = time.Minute
 	// maxBody caps how much of one answer is read; a whole comment tree of a busy post is a few megabytes.
 	maxBody = 64 << 20
+	// idsLimit is the most ids one lookup takes (API README, ID lookup: "Limit: 500").
+	idsLimit = 500
 )
 
 // ErrUnavailable is returned when Arctic Shift still refuses after every attempt (rate limited or timed out).
@@ -109,6 +111,73 @@ func (c *Client) SearchPosts(ctx context.Context, subreddit, query string) ([]Po
 	}
 
 	return posts, nil
+}
+
+// Gone returns which of the given posts and comments (full names, t3_ or t1_) Reddit no longer shows, read again by id
+// as the ADR on keeping Posts asks (decision 4). An id Arctic Shift does not return is not counted as gone: the archive
+// may lack it, which says nothing about Reddit.
+func (c *Client) Gone(ctx context.Context, ids []string) (map[string]bool, error) {
+	gone := map[string]bool{}
+
+	var posts, comments []string
+
+	for _, id := range ids {
+		switch {
+		case strings.HasPrefix(id, "t3_"):
+			posts = append(posts, id)
+		case strings.HasPrefix(id, "t1_"):
+			comments = append(comments, id)
+		}
+	}
+
+	for start := 0; start < len(posts); start += idsLimit {
+		batch := posts[start:min(start+idsLimit, len(posts))]
+
+		var answer struct {
+			Data []post `json:"data"`
+		}
+
+		if err := c.lookup(ctx, "/api/posts/ids", batch, &answer); err != nil {
+			return nil, err
+		}
+
+		for _, p := range answer.Data {
+			if p.gone() {
+				gone["t3_"+p.ID] = true
+			}
+		}
+	}
+
+	for start := 0; start < len(comments); start += idsLimit {
+		batch := comments[start:min(start+idsLimit, len(comments))]
+
+		var answer struct {
+			Data []comment `json:"data"`
+		}
+
+		if err := c.lookup(ctx, "/api/comments/ids", batch, &answer); err != nil {
+			return nil, err
+		}
+
+		for _, cm := range answer.Data {
+			if cm.gone() {
+				gone["t1_"+cm.ID] = true
+			}
+		}
+	}
+
+	return gone, nil
+}
+
+func (c *Client) lookup(ctx context.Context, path string, ids []string, out any) error {
+	params := url.Values{}
+	params.Set("ids", strings.Join(ids, ","))
+
+	if err := c.get(ctx, path, params, out); err != nil {
+		return fmt.Errorf("looking up %d ids: %w", len(ids), err)
+	}
+
+	return nil
 }
 
 // Comments returns every comment under the post with full name postID, parents before their replies, without those

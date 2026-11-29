@@ -8,6 +8,71 @@ import (
 	"database/sql"
 )
 
+type Author struct {
+	ID   int64
+	Name string
+}
+
+type Claim struct {
+	ID       int64
+	TopicID  int64
+	RunID    int64
+	EntityID int64
+	Text     string
+	NormText string
+}
+
+type ClaimPost struct {
+	ClaimID int64
+	PostID  int64
+	RunID   int64
+}
+
+type Entity struct {
+	ID          int64
+	TopicID     int64
+	RunID       int64
+	Name        string
+	NormName    string
+	Type        string
+	Icon        string
+	Description string
+}
+
+type EntityPost struct {
+	EntityID int64
+	PostID   int64
+	RunID    int64
+}
+
+type Post struct {
+	ID             int64
+	TopicID        int64
+	RunID          int64
+	RedditID       string
+	ParentRedditID sql.NullString
+	AuthorID       int64
+	Text           string
+	Link           string
+	PostedAt       int64
+	IsAd           int64
+}
+
+type Relationship struct {
+	ID          int64
+	TopicID     int64
+	RunID       int64
+	SourceID    int64
+	TargetID    int64
+	Description string
+}
+
+type RelationshipPost struct {
+	RelationshipID int64
+	PostID         int64
+	RunID          int64
+}
+
 type Run struct {
 	ID         int64
 	TopicID    int64
@@ -19,8 +84,20 @@ type Run struct {
 	FinishedAt sql.NullInt64
 }
 
+type Search struct {
+	ID         int64
+	RunID      int64
+	Subreddit  string
+	Query      string
+	Found      int64
+	New        int64
+	Error      sql.NullString
+	SearchedAt int64
+}
+
 type Topic struct {
-	ID        int64
-	Title     string
-	CreatedAt int64
+	ID             int64
+	Title          string
+	CreatedAt      int64
+	PostsCheckedAt sql.NullInt64
 }

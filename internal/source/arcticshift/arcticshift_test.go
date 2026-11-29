@@ -197,6 +197,29 @@ func TestCommentsReportACollapsedTree(t *testing.T) {
 	assert.Equal(t, "t1_a", comments[0].ID)
 }
 
+// Gone reads posts and comments again by id and names those now deleted or removed; one missing from the archive is
+// not counted as gone.
+func TestGoneNamesDeletedPostsAndComments(t *testing.T) {
+	t.Parallel()
+
+	posts := `{"data":[
+	 {"id":"a","author":"author1","selftext":"still here"},
+	 {"id":"b","author":"[deleted]","selftext":"[deleted]"}]}`
+	comments := `{"data":[
+	 {"id":"c","author":"author2","body":"[removed]","removed_by_category":"moderator"}]}`
+
+	c, r, _ := newClient(t, answer{status: http.StatusOK, body: posts}, answer{status: http.StatusOK, body: comments})
+
+	gone, err := c.Gone(t.Context(), []string{"t3_a", "t3_b", "t3_missing", "t1_c"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"t3_b": true, "t1_c": true}, gone)
+
+	require.Len(t, r.requests, 2)
+	assert.Equal(t, "/api/posts/ids", r.requests[0].URL.Path)
+	assert.Equal(t, "t3_a,t3_b,t3_missing", r.requests[0].URL.Query().Get("ids"))
+	assert.Equal(t, "/api/comments/ids", r.requests[1].URL.Path)
+}
+
 // A timeout answer is retried after the wait the server names in X-RateLimit-Reset.
 func TestTimeoutIsRetriedAfterTheReset(t *testing.T) {
 	t.Parallel()

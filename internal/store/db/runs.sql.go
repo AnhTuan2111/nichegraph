@@ -10,6 +10,39 @@ import (
 	"database/sql"
 )
 
+const deleteRun = `-- name: DeleteRun :execrows
+DELETE FROM runs
+WHERE runs.id = ? AND runs.status <> 'running'
+  AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.topic_id = runs.topic_id AND later.id > runs.id)
+`
+
+// Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5). Only the
+// Topic's latest Run can be undone: a later Run may have added Claims and links to an Entity this Run added, and they
+// would go with it (CodeRabbit on #13).
+func (q *Queries) DeleteRun(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteRun, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const failInterruptedRuns = `-- name: FailInterruptedRuns :execrows
+UPDATE runs
+SET status = 'failed', error = 'interrupted', finished_at = ?
+WHERE status = 'running'
+`
+
+// A Run still running when the program starts was cut off by the program closing; the app marks it failed on start,
+// so the Topic can run again (runs_one_running).
+func (q *Queries) FailInterruptedRuns(ctx context.Context, finishedAt sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failInterruptedRuns, finishedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishRun = `-- name: FinishRun :execrows
 UPDATE runs
 SET status = ?, error = ?, finished_at = ?
@@ -35,6 +68,27 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const getRun = `-- name: GetRun :one
+SELECT id, topic_id, question, runtime, status, error, started_at, finished_at FROM runs
+WHERE id = ?
+`
+
+func (q *Queries) GetRun(ctx context.Context, id int64) (Run, error) {
+	row := q.db.QueryRowContext(ctx, getRun, id)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.TopicID,
+		&i.Question,
+		&i.Runtime,
+		&i.Status,
+		&i.Error,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
 }
 
 const listRuns = `-- name: ListRuns :many
