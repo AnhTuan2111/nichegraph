@@ -30,6 +30,21 @@ Rules about code layout, errors, logging and tests are added with the first code
 - Posts are fetched to answer one question. What is kept afterwards, and for how long, is a decision recorded in an ADR
   before any storage is built.
 
+## Go
+
+Learned from hypomnema's conventions and configuration at `1de3b40`, added with the first code (issue #2).
+
+- `cmd/<binary>` holds only wiring; code lives in `internal/<package>`, one package per part named in the
+  [glossary](glossary.md) or in an issue.
+- SQL belongs to `internal/store`; depguard in `.golangci.yml` refuses `database/sql` and the SQLite driver elsewhere.
+  Schema changes are new files in `internal/store/migrations`; a merged migration is never edited.
+- Generated code is committed: change the queries or migrations, then run
+  `go tool -modfile=tools/ci/go.mod sqlc generate`. CI fails when the committed output differs.
+- Errors are wrapped with `fmt.Errorf("...: %w", err)` and say what was being done; logging uses `log/slog`.
+- Tests are plain functions with testify's `require` and `assert`, run in parallel, and open a real SQLite file in
+  `t.TempDir()`; no mocks of the database.
+- Before a push: `go vet ./...`, `go tool -modfile=tools/ci/go.mod golangci-lint run ./...` and `go test ./...`.
+
 ## Documentation
 
 - One canonical home per fact; link instead of copying.
