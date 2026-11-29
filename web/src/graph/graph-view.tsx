@@ -173,9 +173,13 @@ type CameraGoal = { position: THREE.Vector3; target: THREE.Vector3 }
 // The whole graph in view, from the direction the camera looks from: the linked nodes within the 95th percentile of
 // their distance from the centre, since a real Topic has a few nodes far out and framing them all left the rest a few
 // pixels across (first real Run, 2026-11-29).
-function overview(fg: ForceGraph3DInstance): CameraGoal | null {
-  const all = fg.graphData().nodes as GraphNode[]
-  const links = fg.graphData().links as GraphLink[]
+// Only the nodes in sight count: the claims kept in the data but hidden after deselecting would pull the centre towards
+// their entity and push the others out of the frame (CodeRabbit on #38).
+function overview(fg: ForceGraph3DInstance, shown: (n: GraphNode) => boolean): CameraGoal | null {
+  const all = (fg.graphData().nodes as GraphNode[]).filter(shown)
+  const ids = new Set(all.map((n) => n.id))
+  const id = (e: string | GraphNode) => (typeof e === "string" ? e : e.id)
+  const links = (fg.graphData().links as GraphLink[]).filter((l) => ids.has(id(l.source)) && ids.has(id(l.target)))
   const nodes = linkedNodes(all, links)
   if (nodes.length === 0) return null
   const c = graphCentre(all, links)
@@ -206,6 +210,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
   // Starts a camera move; set once the graph exists (#37).
   const fly = useRef<(goal: CameraGoal, ms?: number) => void>(() => undefined)
   const wasSelected = useRef(false)
+  // Which nodes are in sight, as the last restyle set them; the overview frames only those.
+  const inSight = useRef<(n: GraphNode) => boolean>(() => true)
   // The claims that carry a label; read again when a claim's object is made after the selection changed.
   const labelled = useRef<Set<string>>(new Set())
   // The selection as last styled: an object made after it (a claim of a newly expanded entity) starts ringed or dimmed
@@ -242,7 +248,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     fg.onEngineStop(() => {
       if (!pendingFit.current) return
       pendingFit.current = false
-      const goal = overview(fg)
+      const goal = overview(fg, inSight.current)
       if (goal) fly.current(goal)
     })
 
@@ -392,6 +398,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       // #37).
       const claimsHidden = !selectedNode && hiddenTypes.has("claim")
       const shown = (n?: GraphNode) => !hiddenTypes.has(typeKey(n)) && !(claimsHidden && n?.kind === "claim")
+      inSight.current = shown
       fg.nodeVisibility((n: NodeObject) => shown(n as GraphNode))
         .linkVisibility((l: LinkObject) => {
           const gl = l as GraphLink
@@ -457,6 +464,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         y: old?.y === undefined ? undefined : old.y + (Math.random() - 0.5) * jitter,
         z: old?.z === undefined ? undefined : old.z + (Math.random() - 0.5) * jitter,
         entityId: entityOfClaim.get(n.id),
+        // A node that was already drawn keeps its opacity, so its fade carries on (CodeRabbit on #38).
+        __alpha: previous.get(n.id)?.__alpha,
       }
     })
     const ids = new Set(nodes.map((n) => n.id))
@@ -480,7 +489,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       ring.scale.set(size * 1.45, size * 1.45, 1)
       ring.visible = styled.current.ringed.has(n.id)
       n.__dim = styled.current.focus ? !styled.current.focus.has(n.id) : false
-      n.__alpha = n.__dim ? DIM : 1
+      n.__alpha ??= n.__dim ? DIM : 1
       icon.material.opacity = n.__alpha
       group.add(ring)
       const isClaim = n.kind === "claim"
@@ -551,7 +560,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     } else if (!selectedNode && wasSelected.current) {
       // Deselecting only pulls the camera back to the whole graph, as bl00d.money's fitTo does when the focus is
       // cleared (#37).
-      const goal = overview(fg)
+      const goal = overview(fg, inSight.current)
       if (goal) fly.current(goal)
     }
     wasSelected.current = Boolean(selectedNode)
