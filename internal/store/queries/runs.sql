@@ -20,6 +20,9 @@ SELECT * FROM runs
 WHERE id = ?;
 
 -- name: DeleteRun :execrows
--- Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5).
+-- Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5). Only the
+-- Topic's latest Run can be undone: a later Run may have added Claims and links to an Entity this Run added, and they
+-- would go with it (CodeRabbit on #13).
 DELETE FROM runs
-WHERE id = ? AND status <> 'running';
+WHERE runs.id = ? AND runs.status <> 'running'
+  AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.topic_id = runs.topic_id AND later.id > runs.id);

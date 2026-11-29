@@ -311,11 +311,14 @@ func (w *work) comments(ctx context.Context, found []arcticshift.Post) []thread 
 }
 
 // extract sends the new Posts to the model in batches and merges each batch, with its Posts, into the Topic's graph in
-// one transaction: a batch that fails leaves its Posts unstored, so a later Run finds them again.
+// one transaction; the parts of a long thread are stored together. A batch that fails leaves its Posts unstored, so a
+// later Run finds them again.
 func (w *work) extract(ctx context.Context, threads []thread) error {
 	all := batches(threads)
 
-	for i, batch := range all {
+	var pending []part
+
+	for i, b := range all {
 		w.publish(Event{Step: StepExtract, Done: i, Total: len(all), Posts: w.stored})
 
 		existing, err := w.Store.ListEntities(ctx, w.topicID)
@@ -328,7 +331,14 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 			in.Entities = append(in.Entities, runtime.EntityInput{Name: e.Name, Type: e.Type})
 		}
 
-		for _, p := range batch {
+		// Entities taken from earlier parts of the same thread are not stored yet; the model still reuses their names.
+		for _, done := range pending {
+			for _, e := range done.result.Entities {
+				in.Entities = append(in.Entities, runtime.EntityInput{Name: e.Name, Type: e.Type})
+			}
+		}
+
+		for _, p := range b.posts {
 			in.Posts = append(in.Posts, runtime.PostInput{ID: p.ID, ParentID: p.ParentID, Author: p.Author, Text: p.Text})
 		}
 
@@ -337,16 +347,41 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 			return err
 		}
 
+		pending = append(pending, part{posts: b.posts, result: result})
+		if b.continues {
+			continue
+		}
+
 		if err := w.Store.Tx(ctx, func(q *db.Queries) error {
-			return w.merge(ctx, q, batch, existing, result)
+			for _, done := range pending {
+				// Read inside the transaction, so a part sees the Entities an earlier part of its thread stored.
+				known, err := q.ListEntities(ctx, w.topicID)
+				if err != nil {
+					return fmt.Errorf("listing entities: %w", err)
+				}
+
+				if err := w.merge(ctx, q, done.posts, known, done.result); err != nil {
+					return err
+				}
+			}
+
+			return nil
 		}); err != nil {
 			return fmt.Errorf("storing batch %d: %w", i+1, err)
 		}
+
+		pending = nil
 	}
 
 	w.publish(Event{Step: StepExtract, Done: len(all), Total: len(all), Posts: w.stored})
 
 	return nil
+}
+
+// part is an extracted batch waiting to be stored with the rest of its thread.
+type part struct {
+	posts  []arcticshift.Post
+	result runtime.ExtractResult
 }
 
 // merge stores a batch's Posts and the graph the model took from them (issue #1, step 5). An item that names no Post
@@ -451,6 +486,16 @@ func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Pos
 			}); err != nil {
 				return fmt.Errorf("linking relationship: %w", err)
 			}
+
+			// A Post that relates two Entities writes about both, so each rests on it too; otherwise deleting their
+			// first Post would delete them and, by cascade, this Relationship (CodeRabbit on #13).
+			if err := w.linkEntity(ctx, q, source, p); err != nil {
+				return err
+			}
+
+			if err := w.linkEntity(ctx, q, target, p); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -474,7 +519,21 @@ func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Pos
 			if err := q.LinkClaimPost(ctx, db.LinkClaimPostParams{ClaimID: id, PostID: p, RunID: w.runID}); err != nil {
 				return fmt.Errorf("linking claim: %w", err)
 			}
+
+			// The Claim's Post writes about its Entity, so the Entity rests on it too, for the same reason.
+			if err := w.linkEntity(ctx, q, entity, p); err != nil {
+				return err
+			}
 		}
+	}
+
+	return nil
+}
+
+func (w *work) linkEntity(ctx context.Context, q *db.Queries, entityID, postID int64) error {
+	err := q.LinkEntityPost(ctx, db.LinkEntityPostParams{EntityID: entityID, PostID: postID, RunID: w.runID})
+	if err != nil {
+		return fmt.Errorf("linking entity %d: %w", entityID, err)
 	}
 
 	return nil

@@ -436,7 +436,14 @@ func TestDeletingARunUndoesIt(t *testing.T) {
 	require.Len(t, claims, 1)
 	assert.Equal(t, int64(2), claims[0].Authors)
 
-	n, err := f.store.DeleteRun(t.Context(), second)
+	first, err := f.store.ListRuns(t.Context(), f.topicID)
+	require.NoError(t, err)
+
+	n, err := f.store.DeleteRun(t.Context(), first[1].ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), n, "only the latest run can be undone")
+
+	n, err = f.store.DeleteRun(t.Context(), second)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), n)
 
@@ -463,11 +470,93 @@ func TestBatchesKeepThreadsTogether(t *testing.T) {
 
 	got := batches([]thread{short, long})
 	require.Len(t, got, 4)
-	assert.Equal(t, "t3_a", got[0][0].ID)
+	assert.Equal(t, "t3_a", got[0].posts[0].ID)
+	assert.False(t, got[0].continues)
 
 	for _, b := range got[1:] {
-		assert.Equal(t, "t3_b", b[0].ID, "each part of a long thread starts with its post")
+		assert.Equal(t, "t3_b", b.posts[0].ID, "each part of a long thread starts with its post")
 	}
+
+	assert.True(t, got[1].continues)
+	assert.True(t, got[2].continues)
+	assert.False(t, got[3].continues, "the thread's last part")
+}
+
+// A long thread is stored only when all its parts were extracted: a part that fails leaves none of it stored, so the
+// next Run finds the thread again (CodeRabbit on #13).
+func TestLongThreadIsStoredWhole(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_a", "author1", "Tam Đảo")}
+
+	for i := range 3 {
+		f.source.trees["t3_a"] = append(f.source.trees["t3_a"],
+			comment(fmt.Sprintf("t1_%d", i), "t3_a", "author2", strings.Repeat("y", batchChars/2)))
+	}
+
+	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
+		if posts[len(posts)-1].ID == "t1_2" {
+			return map[string]any{"oops": true} // the last part's answer is invalid
+		}
+
+		return map[string]any{"types": []any{}, "entities": []map[string]any{
+			{"name": "Tam Đảo", "type": "place", "description": "", "post_ids": []string{"t3_a"}},
+		}, "relationships": []any{}, "claims": []any{}}
+	}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "q")
+	require.ErrorIs(t, err, runtime.ErrInvalidAnswer)
+
+	posts, err := f.store.ListPosts(t.Context(), f.topicID)
+	require.NoError(t, err)
+	assert.Empty(t, posts)
+
+	entities, err := f.store.ListEntities(t.Context(), f.topicID)
+	require.NoError(t, err)
+	assert.Empty(t, entities)
+}
+
+// An Entity a later Post's Claim is about outlives its first Post: the Claim's Post backs the Entity too.
+func TestEntityKeptByALaterClaim(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_a", "author1", "Tam Đảo")}
+	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
+		return map[string]any{"types": []any{}, "entities": []map[string]any{
+			{"name": "Tam Đảo", "type": "place", "description": "", "post_ids": []string{"t3_a"}},
+		}, "relationships": []any{}, "claims": []any{}}
+	}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "q1")
+	require.NoError(t, err)
+
+	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_b", "author2", "Tam Đảo lạnh")}
+	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
+		return map[string]any{"types": []any{}, "entities": []any{}, "relationships": []any{}, "claims": []map[string]any{
+			{"entity": "Tam Đảo", "text": "lạnh", "post_ids": []string{"t3_b"}},
+		}}
+	}
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q2")
+	require.NoError(t, err)
+
+	f.source.gone = map[string]bool{"t3_a": true}
+	f.source.searches["VietNam|Tam Dao"] = nil
+	f.now = f.now.Add(49 * time.Hour)
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q3")
+	require.NoError(t, err)
+
+	entities, err := f.store.ListEntities(t.Context(), f.topicID)
+	require.NoError(t, err)
+	require.Len(t, entities, 1)
+
+	claims, err := f.store.ListClaims(t.Context(), f.topicID)
+	require.NoError(t, err)
+	require.Len(t, claims, 1)
+	assert.Equal(t, "lạnh", claims[0].Text)
 }
 
 func TestIsAd(t *testing.T) {

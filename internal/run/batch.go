@@ -24,19 +24,26 @@ type thread struct {
 	comments []arcticshift.Post
 }
 
+// batch is the Posts of one extract call. continues is true when the next batch holds more of the same long thread:
+// the Run stores a thread's parts together, so a part that fails leaves none of the thread stored (CodeRabbit on #13).
+type batch struct {
+	posts     []arcticshift.Post
+	continues bool
+}
+
 // batches packs threads into extract batches of about batchChars. A thread is never split while it fits in one batch;
 // a longer one is split between comments, with its post first in every part, so the model always reads what the
 // comments answer.
-func batches(threads []thread) [][]arcticshift.Post {
+func batches(threads []thread) []batch {
 	var (
-		out     [][]arcticshift.Post
+		out     []batch
 		current []arcticshift.Post
 		size    int
 	)
 
 	flush := func() {
 		if len(current) > 0 {
-			out = append(out, current)
+			out = append(out, batch{posts: current})
 		}
 
 		current, size = nil, 0
@@ -68,6 +75,7 @@ func batches(threads []thread) [][]arcticshift.Post {
 		for _, c := range t.comments {
 			if size+length(c) > batchChars && len(current) > 1 {
 				flush()
+				out[len(out)-1].continues = true
 
 				current, size = []arcticshift.Post{t.post}, length(t.post)
 			}

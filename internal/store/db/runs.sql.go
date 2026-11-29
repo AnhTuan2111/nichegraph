@@ -12,10 +12,13 @@ import (
 
 const deleteRun = `-- name: DeleteRun :execrows
 DELETE FROM runs
-WHERE id = ? AND status <> 'running'
+WHERE runs.id = ? AND runs.status <> 'running'
+  AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.topic_id = runs.topic_id AND later.id > runs.id)
 `
 
-// Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5).
+// Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5). Only the
+// Topic's latest Run can be undone: a later Run may have added Claims and links to an Entity this Run added, and they
+// would go with it (CodeRabbit on #13).
 func (q *Queries) DeleteRun(ctx context.Context, id int64) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteRun, id)
 	if err != nil {
