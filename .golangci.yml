@@ -96,6 +96,10 @@ linters:
   exclusions:
     generated: strict
     rules:
+      # Tests read and write files they make themselves in t.TempDir().
+      - linters: [gosec]
+        path: _test\.go$
+        text: "G304|G703"
       - linters: [lll]
         source: '^\s*(//|"|`)'
 
