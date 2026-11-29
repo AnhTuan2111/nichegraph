@@ -11,8 +11,10 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   migrating it when needed, and stops. `-db` names another file; the default is `nichegraph/nichegraph.db` in the
   user's configuration directory (`%AppData%` on Windows).
 - `internal/store`: the local database, one SQLite file through `modernc.org/sqlite` (pure Go, no cgo). One
-  connection, WAL, `synchronous=FULL`, foreign keys on, pragmas read back after opening; a new file and its folder are
-  private to the user, and on Unix an existing file others can read is refused. Migrations in
+  connection, WAL, `synchronous=FULL`, foreign keys on, pragmas read back after opening; a new file is created 0600
+  before SQLite opens it, a folder made for it is 0700 while an existing folder keeps its permissions, and on Unix an
+  existing file others can read is refused. On Windows nothing is checked: the default file lies in the user's own
+  profile, which other users cannot read. Migrations in
   `internal/store/migrations` are applied on open with goose.
 - `internal/store/queries` holds the SQL; `internal/store/db` is the Go that sqlc generates from it, committed.
 

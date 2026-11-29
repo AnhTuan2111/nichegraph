@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -21,16 +22,26 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
-	defaultPath, err := store.DefaultPath()
-	if err != nil {
-		return err
-	}
-
 	flags := flag.NewFlagSet("nichegraph", flag.ContinueOnError)
-	dbPath := flags.String("db", defaultPath, "path of the SQLite database")
+	dbPath := flags.String("db", "", "path of the SQLite database (default nichegraph/nichegraph.db in the user's "+
+		"configuration directory)")
 
 	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil // -h printed the usage; asking for help is not a failure.
+		}
+
 		return fmt.Errorf("reading the command line: %w", err)
+	}
+
+	// The default is looked up only when -db is absent, so a named file works even without a configuration directory.
+	if *dbPath == "" {
+		defaultPath, err := store.DefaultPath()
+		if err != nil {
+			return err
+		}
+
+		*dbPath = defaultPath
 	}
 
 	path, err := filepath.Abs(*dbPath)
