@@ -43,6 +43,13 @@ type GraphLink = Omit<Link, "source" | "target"> & {
   __mat?: THREE.LineDashedMaterial
 }
 
+// An ad link joins a claim to its entity, so it stays lit only when that claim is in the focus (the selected entity and
+// its claims), and fades like the nodes otherwise.
+const adLinkOpacity = (l: GraphLink, focus: Set<string> | null) => {
+  const source = typeof l.source === "string" ? l.source : l.source.id
+  return !focus || focus.has(source) ? 0.9 : DIM
+}
+
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#9A9AB0"
 
 const textures = new Map<string, THREE.Texture>()
@@ -303,6 +310,10 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         n.__label!.material.depthTest = !isSelected
         n.__label!.renderOrder = isSelected ? 10 : 0
       }
+      // Ad links are drawn by linkThreeObject (below), which replaces the default line, so linkColor never reaches them.
+      for (const l of fg.graphData().links as GraphLink[]) {
+        if (l.__mat) l.__mat.opacity = adLinkOpacity(l, styled.current.focus)
+      }
 
       fg.nodeVisibility((n: NodeObject) => !hiddenTypes.has(typeKey(n as GraphNode)))
         .linkVisibility((l: LinkObject) => {
@@ -409,7 +420,13 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       .linkThreeObject((obj: LinkObject) => {
         const l = obj as GraphLink
         if (!isAdLink(l)) return null as unknown as THREE.Object3D
-        const material = new THREE.LineDashedMaterial({ color: "#9A9AB0", dashSize: 1.6, gapSize: 1.4, transparent: true, opacity: 0.9 })
+        const material = new THREE.LineDashedMaterial({
+          color: "#9A9AB0",
+          dashSize: 1.6,
+          gapSize: 1.4,
+          transparent: true,
+          opacity: adLinkOpacity(l, styled.current.focus),
+        })
         l.__mat = material
         return new THREE.Line(new THREE.BufferGeometry(), material)
       })
