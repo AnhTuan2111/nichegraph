@@ -9,7 +9,7 @@ import { nodeLook } from "@/graph/node-icons"
 
 // The Topic's graph, drawn as the approved draft (.tmp/preview-3d/source/src/app.js, owner, 2026-11-28): each node an
 // icon sprite in its type's colour with a black outline and a hard shadow, its name under it, the selected node in a
-// blue ring, everything not linked to the selection dimmed (Obsidian's neighbour highlighting), claim labels only
+// blue ring, everything but the selected entity and its claims dimmed, claim labels only
 // around the selected entity, advertising claims linked by a dashed line, no particles on the links. Labels grow with
 // the zoom up to a set size and fade out when too small.
 
@@ -17,6 +17,10 @@ const BG = "#0A0A0F"
 const LABEL_MAX_PX = { entity: 18, claim: 15 }
 const LABEL_FADE_PX: [number, number] = [7, 10]
 const MAX_CLAIM_LABELS = 6
+// How much of a node, its label and its links is left when it is not linked to the selection (Figma screen 04: 15%).
+const DIM = 0.15
+// A link's colour at DIM over the background, since 3d-force-graph gives every link one opacity.
+const DIM_LINK = "#1B1B25"
 
 type GraphNode = Node & {
   x?: number
@@ -28,12 +32,22 @@ type GraphNode = Node & {
   __label?: THREE.Sprite
   __labelOn?: boolean
   __dim?: boolean
+  fx?: number
+  fy?: number
+  fz?: number
 }
 
 type GraphLink = Omit<Link, "source" | "target"> & {
   source: string | GraphNode
   target: string | GraphNode
   __mat?: THREE.LineDashedMaterial
+}
+
+// An ad link joins a claim to its entity, so it stays lit only when that claim is in the focus (the selected entity and
+// its claims), and fades like the nodes otherwise.
+const adLinkOpacity = (l: GraphLink, focus: Set<string> | null) => {
+  const source = typeof l.source === "string" ? l.source : l.source.id
+  return !focus || focus.has(source) ? 0.9 : DIM
 }
 
 const cssVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#9A9AB0"
@@ -232,7 +246,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         const h = (Math.min(natural, LABEL_MAX_PX[n.kind === "claim" ? "claim" : "entity"]) * d) / k
         label.scale.set(label.userData.aspect * h, h, 1)
         const [lo, hi] = LABEL_FADE_PX
-        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__dim ? 0.25 : 1)
+        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__dim ? DIM : 1)
         label.material.opacity = alpha
         label.visible = Boolean(n.__labelOn) && alpha > 0
       }
@@ -261,15 +275,13 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       const selectedNode = selected ? byId.get(selected) : undefined
       const focusEntity = selectedNode?.kind === "claim" ? selectedNode.entityId : selectedNode?.id
 
+      // Only the selected entity and its claims stay lit; every other node fades, the entities linked to it too: Tam
+      // Đảo is linked to most of a Topic about it, so keeping its neighbours lit dimmed almost nothing (owner,
+      // 2026-11-29).
       const focus = new Set<string>()
       if (focusEntity) {
         focus.add(focusEntity)
-        for (const l of fg.graphData().links as GraphLink[]) {
-          const a = end(l.source)?.id
-          const b = end(l.target)?.id
-          if (a === focusEntity && b) focus.add(b)
-          if (b === focusEntity && a) focus.add(a)
-        }
+        for (const n of nodes) if (n.kind === "claim" && n.entityId === focusEntity) focus.add(n.id)
       }
 
       // Only the selected entity's most backed claims are labelled: a place with dozens of claims would bury the graph
@@ -294,9 +306,13 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         n.__ring!.visible = isSelected
         if (n.kind === "claim") n.__labelOn = topClaims.has(n.id) || n.id === selected
         n.__dim = focusEntity ? !focus.has(n.id) : false
-        n.__icon.material.opacity = n.__dim ? 0.2 : 1
+        n.__icon.material.opacity = n.__dim ? DIM : 1
         n.__label!.material.depthTest = !isSelected
         n.__label!.renderOrder = isSelected ? 10 : 0
+      }
+      // Ad links are drawn by linkThreeObject (below), which replaces the default line, so linkColor never reaches them.
+      for (const l of fg.graphData().links as GraphLink[]) {
+        if (l.__mat) l.__mat.opacity = adLinkOpacity(l, styled.current.focus)
       }
 
       fg.nodeVisibility((n: NodeObject) => !hiddenTypes.has(typeKey(n as GraphNode)))
@@ -306,6 +322,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         })
         .linkColor((l: LinkObject) => {
           const gl = l as GraphLink
+          // Only the selected entity's claim links stay lit; the rest fade with the nodes they join (Figma screen 04).
+          if (focusEntity && !(gl.kind === "claim" && end(gl.target)?.id === focusEntity)) return DIM_LINK
           if (gl.kind === "claim") {
             const claim = end(gl.source)
             if (claim?.id === selected) return "#E8192C"
@@ -318,6 +336,20 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
           const gl = l as GraphLink
           return gl.kind === "claim" && end(gl.source)?.id === selected ? 0.6 : 0
         })
+
+      // The selected entity is pinned where it is, so it stays in the middle of the view while its claims bloom and the
+      // layout moves around it (d3-force's fixed positions, fx/fy/fz, as 3d-force-graph's fix-dragged-nodes example
+      // pins a node); the one pinned before is let go.
+      for (const n of nodes) {
+        const pin = n.id === focusEntity
+        if (pin && n.fx === undefined) {
+          n.fx = n.x
+          n.fy = n.y
+          n.fz = n.z
+        } else if (!pin && n.fx !== undefined) {
+          n.fx = n.fy = n.fz = undefined
+        }
+      }
 
       return selectedNode
     }
@@ -371,7 +403,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       ring.scale.set(size * 1.45, size * 1.45, 1)
       ring.visible = styled.current.ringed.has(n.id)
       n.__dim = styled.current.focus ? !styled.current.focus.has(n.id) : false
-      icon.material.opacity = n.__dim ? 0.2 : 1
+      icon.material.opacity = n.__dim ? DIM : 1
       group.add(ring)
       const isClaim = n.kind === "claim"
       const text = isClaim ? `${n.name} · ${n.ad ? state.current.adLabel : n.authors}` : n.name
@@ -388,7 +420,13 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       .linkThreeObject((obj: LinkObject) => {
         const l = obj as GraphLink
         if (!isAdLink(l)) return null as unknown as THREE.Object3D
-        const material = new THREE.LineDashedMaterial({ color: "#9A9AB0", dashSize: 1.6, gapSize: 1.4, transparent: true, opacity: 0.9 })
+        const material = new THREE.LineDashedMaterial({
+          color: "#9A9AB0",
+          dashSize: 1.6,
+          gapSize: 1.4,
+          transparent: true,
+          opacity: adLinkOpacity(l, styled.current.focus),
+        })
         l.__mat = material
         return new THREE.Line(new THREE.BufferGeometry(), material)
       })
