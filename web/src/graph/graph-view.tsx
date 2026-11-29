@@ -43,8 +43,8 @@ const textures = new Map<string, THREE.Texture>()
 // Draws the node's Phosphor icon into a canvas: the shadow offset right and down, a black outline made by stamping the
 // icon in black around its edge, then the icon in its colour.
 function iconTexture(n: GraphNode): THREE.Texture {
-  const look = nodeLook(n.type, n.icon, n.ad)
-  const key = `${n.type}|${n.icon}|${n.ad}`
+  const look = nodeLook(n)
+  const key = `${n.type}|${n.icon}|${n.color}|${n.shadow}|${n.ad}`
   const cached = textures.get(key)
   if (cached) return cached
 

@@ -62,7 +62,6 @@ func (f fakeRuntime) Run(ctx context.Context, _ string, schema []byte) ([]byte, 
 	}
 
 	return json.Marshal(map[string]any{
-		"types": []map[string]string{{"name": "homestay", "icon": "house"}, {"name": "place", "icon": "map-pin"}},
 		"entities": []map[string]any{
 			{"name": "Mây Homestay", "type": "homestay", "description": "A homestay", "post_ids": []string{"t3_a"}},
 			{"name": "Tam Đảo", "type": "place", "description": "A hill town", "post_ids": []string{"t3_a"}},
@@ -150,6 +149,8 @@ func TestStartTopicRunsAndShowsTheGraph(t *testing.T) {
 	require.Len(t, g.Nodes, 3, "two entities and the claim")
 	require.Len(t, g.Links, 2, "the claim to its entity, and the relationship")
 	assert.Equal(t, "house", g.Nodes[0].Icon)
+	assert.Equal(t, "red", g.Nodes[0].Color, "the Figma variant Homestay is red")
+	assert.Equal(t, "secondary", g.Nodes[0].Shadow)
 	assert.Equal(t, int64(2), g.Nodes[0].Posts, "the homestay rests on the post and the claim's comment")
 	assert.Equal(t, "claim", g.Nodes[2].Kind)
 	assert.Equal(t, int64(2), g.Nodes[2].Authors)

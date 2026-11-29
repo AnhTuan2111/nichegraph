@@ -1,20 +1,8 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["types", "entities", "relationships", "claims"],
+  "required": ["entities", "relationships", "claims"],
   "properties": {
-    "types": {
-      "type": "array",
-      "items": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "icon"],
-        "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "icon": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
-        }
-      }
-    },
     "entities": {
       "type": "array",
       "items": {

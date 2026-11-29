@@ -31,5 +31,7 @@ the same names.
 - Each Figma component states its code name and file in its description, so the mapping can be read in Figma too.
 - Icons are Phosphor's `fill` weight. In the interface they come from `@phosphor-icons/react`: Figma's
   `Icon/terminal-window` is `<TerminalWindow weight="fill" />`.
-- "Graph node" is not a React component. Its `Type` value in kebab-case (`photo-spot`) is the key in
-  `web/src/graph/node-icons.ts`, which gives the Phosphor icon and the `--icon-*` colour that 3d-force-graph draws.
+- "Graph node" is not a React component. Its `Type` values are the Entity types: `internal/nodetype/types.json`
+  holds each one's key in kebab-case (`photo-spot`), Phosphor icon, `--icon-*` colour and shadow colour, exported
+  from the variants, and the model picks every Entity's type from it. A variant added in Figma is added there too,
+  with its Vietnamese name in `web/src/graph/type-labels.ts`.

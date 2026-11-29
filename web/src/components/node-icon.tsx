@@ -1,9 +1,9 @@
-import { cssColor, nodeLook } from "@/graph/node-icons"
+import { cssColor, nodeLook, type NodeStyle } from "@/graph/node-icons"
 
 // A graph node's icon outside the graph (type chips, the node panel), drawn as Figma's "Graph node" variants: the type's
 // Phosphor icon filled with its --icon-* colour, outlined in black, with a hard shadow 1.5px right and down.
-function NodeIcon({ type, icon, ad, size = 13 }: { type: string; icon: string; ad?: boolean; size?: number }) {
-  const look = nodeLook(type, icon, ad)
+function NodeIcon({ node, size = 13 }: { node: NodeStyle; size?: number }) {
+  const look = nodeLook(node)
   const Icon = look.icon
   const shadow = look.shadow === "primary" ? "var(--primary)" : "var(--secondary)"
 

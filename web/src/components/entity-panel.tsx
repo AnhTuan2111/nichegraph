@@ -2,6 +2,7 @@ import { X } from "@phosphor-icons/react"
 import { useState } from "react"
 
 import { NodeIcon } from "@/components/node-icon"
+import type { NodeStyle } from "@/graph/node-icons"
 import { openLink, type EntityDetail, type Post } from "@/data/api"
 import { dayMonth, fullDate, useStrings } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -9,15 +10,13 @@ import { cn } from "@/lib/utils"
 // Figma "Type chip" (26:2532): a pill, card, 1px border, padding 5 10 5 8, gap 6; a 14px node icon, the type Medium 13,
 // the count Regular 12 in muted-foreground. Off, it is dimmed: the filter hides that type from the graph.
 function TypeChip({
-  type,
-  icon,
+  node,
   label,
   count,
   on,
   onToggle,
 }: {
-  type: string
-  icon: string
+  node: NodeStyle
   label: string
   count: number
   on: boolean
@@ -33,7 +32,7 @@ function TypeChip({
         !on && "opacity-40",
       )}
     >
-      <NodeIcon type={type} icon={icon} size={14} />
+      <NodeIcon node={node} size={14} />
       <span className="text-[13px] font-medium">{label}</span>
       <span className="text-xs text-muted-foreground">{count}</span>
     </button>
@@ -143,7 +142,7 @@ function EntityPanel({
     <aside className="flex max-h-full w-[380px] flex-col gap-5 overflow-y-auto rounded-lg border bg-card px-6 pt-[22px] pb-6 [&>*]:shrink-0">
       <div className="flex items-center justify-between">
         <span className="flex items-center gap-1.5 rounded-full border border-primary py-1 pr-2.5 pl-2">
-          <NodeIcon type={entity.type} icon={entity.icon} />
+          <NodeIcon node={entity} />
           <span className="text-xs font-semibold">{typeLabel}</span>
         </span>
         <button

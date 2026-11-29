@@ -69,7 +69,6 @@ func TestExtractSendsPostsAndEntitiesAndReadsTheGraph(t *testing.T) {
 	t.Parallel()
 
 	rt := &fake{answer: `{
-	  "types": [{"name": "homestay", "icon": "house"}],
 	  "entities": [{"name": "Mây Homestay", "type": "homestay", "description": "A homestay in Tam Đảo",
 	    "post_ids": ["t3_a"]}],
 	  "relationships": [{"source": "Mây Homestay", "target": "Tam Đảo", "description": "lies in",
@@ -89,7 +88,8 @@ func TestExtractSendsPostsAndEntitiesAndReadsTheGraph(t *testing.T) {
 
 	require.Len(t, result.Claims, 1)
 	assert.Equal(t, []string{"t3_a", "t1_b"}, result.Claims[0].PostIDs)
-	assert.Equal(t, "house", result.Types[0].Icon)
+	assert.Equal(t, "homestay", result.Entities[0].Type)
+	assert.Contains(t, rt.prompt, "- homestay: homestays, guesthouses")
 
 	assert.Contains(t, rt.prompt, `"id":"t1_b","parent_id":"t3_a"`)
 	assert.Contains(t, rt.prompt, `{"name":"Tam Đảo","type":"place"}`)
@@ -100,7 +100,7 @@ func TestExtractSendsPostsAndEntitiesAndReadsTheGraph(t *testing.T) {
 func TestExtractWithNoEntitiesSendsAnEmptyList(t *testing.T) {
 	t.Parallel()
 
-	rt := &fake{answer: `{"types":[],"entities":[],"relationships":[],"claims":[]}`}
+	rt := &fake{answer: `{"entities":[],"relationships":[],"claims":[]}`}
 
 	_, err := Extract(t.Context(), rt, ExtractInput{Question: "q", Posts: []PostInput{{ID: "t3_a", Text: "x"}}})
 	require.NoError(t, err)
@@ -111,7 +111,7 @@ func TestExtractWithNoEntitiesSendsAnEmptyList(t *testing.T) {
 func TestExtractRefusesAClaimWithoutPosts(t *testing.T) {
 	t.Parallel()
 
-	rt := &fake{answer: `{"types":[],"entities":[],"relationships":[],
+	rt := &fake{answer: `{"entities":[],"relationships":[],
 	  "claims":[{"entity":"Mây Homestay","text":"rẻ","post_ids":[]}]}`}
 
 	_, err := Extract(t.Context(), rt, ExtractInput{Question: "q"})

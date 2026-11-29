@@ -227,7 +227,7 @@ func (q *Queries) ListClaims(ctx context.Context, topicID int64) ([]ListClaimsRo
 }
 
 const listEntities = `-- name: ListEntities :many
-SELECT id, topic_id, run_id, name, norm_name, type, icon, description FROM entities
+SELECT id, topic_id, run_id, name, norm_name, type, description FROM entities
 WHERE topic_id = ?
 ORDER BY id
 `
@@ -248,7 +248,6 @@ func (q *Queries) ListEntities(ctx context.Context, topicID int64) ([]Entity, er
 			&i.Name,
 			&i.NormName,
 			&i.Type,
-			&i.Icon,
 			&i.Description,
 		); err != nil {
 			return nil, err
@@ -465,11 +464,10 @@ func (q *Queries) UpsertClaim(ctx context.Context, arg UpsertClaimParams) (int64
 }
 
 const upsertEntity = `-- name: UpsertEntity :one
-INSERT INTO entities (topic_id, run_id, name, norm_name, type, icon, description)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO entities (topic_id, run_id, name, norm_name, type, description)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (topic_id, norm_name, type) DO UPDATE SET
-    description = CASE WHEN entities.description = '' THEN excluded.description ELSE entities.description END,
-    icon = CASE WHEN entities.icon = '' THEN excluded.icon ELSE entities.icon END
+    description = CASE WHEN entities.description = '' THEN excluded.description ELSE entities.description END
 RETURNING id
 `
 
@@ -479,7 +477,6 @@ type UpsertEntityParams struct {
 	Name        string
 	NormName    string
 	Type        string
-	Icon        string
 	Description string
 }
 
@@ -491,7 +488,6 @@ func (q *Queries) UpsertEntity(ctx context.Context, arg UpsertEntityParams) (int
 		arg.Name,
 		arg.NormName,
 		arg.Type,
-		arg.Icon,
 		arg.Description,
 	)
 	var id int64
