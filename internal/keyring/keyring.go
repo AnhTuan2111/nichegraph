@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -16,12 +17,19 @@ import (
 // service is the name every secret of NicheGraph is filed under.
 const service = "nichegraph"
 
-// timeout bounds each call, as gh bounds its own.
-const timeout = 60 * time.Second
+// timeout bounds each call, as gh bounds its own; tests shorten it.
+var timeout = 60 * time.Second
 
-// writes keeps Set and Delete in the order they were asked: a call that timed out still finishes in its goroutine, and
-// holding the lock there makes a later Set wait for it rather than be overwritten by it (CodeRabbit on #26).
+// writes keeps Set and Delete in order (CodeRabbit on #26). A call that timed out keeps running in its goroutine: if it
+// is already writing, it holds the lock, so a later write waits for it and lands after it; if it is still waiting for
+// the lock, it finds itself abandoned when it gets it and writes nothing.
 var writes sync.Mutex
+
+// skipped counts the writes dropped because their caller had given up, for the tests.
+var skipped atomic.Int64
+
+// errAbandoned is what an abandoned write returns to nobody.
+var errAbandoned = errors.New("abandoned after the timeout")
 
 // ErrNotFound is returned by Get when no secret of that name is kept.
 var ErrNotFound = errors.New("no secret of that name in the keyring")
@@ -38,7 +46,7 @@ type System struct{}
 
 // Get implements Keyring.
 func (System) Get(name string) (string, error) {
-	v, err := within(func() (string, error) { return keyring.Get(service, name) })
+	v, err := within(func() (string, error) { return keyring.Get(service, name) }, nil)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", ErrNotFound
 	}
@@ -48,24 +56,12 @@ func (System) Get(name string) (string, error) {
 
 // Set implements Keyring.
 func (System) Set(name, secret string) error {
-	_, err := within(func() (string, error) {
-		writes.Lock()
-		defer writes.Unlock()
-
-		return "", keyring.Set(service, name, secret)
-	})
-
-	return err
+	return write(func() error { return keyring.Set(service, name, secret) })
 }
 
 // Delete implements Keyring; deleting a secret that is not kept is not an error.
 func (System) Delete(name string) error {
-	_, err := within(func() (string, error) {
-		writes.Lock()
-		defer writes.Unlock()
-
-		return "", keyring.Delete(service, name)
-	})
+	err := write(func() error { return keyring.Delete(service, name) })
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}
@@ -73,7 +69,28 @@ func (System) Delete(name string) error {
 	return err
 }
 
-func within(f func() (string, error)) (string, error) {
+// write runs op under the writes lock unless its caller has already given up.
+func write(op func() error) error {
+	var abandoned atomic.Bool
+
+	_, err := within(func() (string, error) {
+		writes.Lock()
+		defer writes.Unlock()
+
+		if abandoned.Load() {
+			skipped.Add(1)
+
+			return "", errAbandoned
+		}
+
+		return "", op()
+	}, func() { abandoned.Store(true) })
+
+	return err
+}
+
+// within runs f in a goroutine and waits for it at most timeout; onTimeout, if given, runs when it gives up.
+func within(f func() (string, error), onTimeout func()) (string, error) {
 	type result struct {
 		v   string
 		err error
@@ -94,6 +111,10 @@ func within(f func() (string, error)) (string, error) {
 
 		return r.v, r.err
 	case <-time.After(timeout):
+		if onTimeout != nil {
+			onTimeout()
+		}
+
 		return "", errors.New("the system keyring did not answer in time")
 	}
 }
