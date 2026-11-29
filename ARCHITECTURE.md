@@ -7,9 +7,16 @@ This file states what exists, and is updated in the change that makes it true. I
 
 One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 
-- `cmd/nichegraph`: the program that runs on the person's machine. It opens the local database, creating and
-  migrating it when needed, and stops. `-db` names another file; the default is `nichegraph/nichegraph.db` in the
-  user's configuration directory (`%AppData%` on Windows).
+- `cmd/nichegraph`: the desktop app on the person's machine, a Wails 3 window (WebView2 on Windows, WebKitGTK on
+  Linux, which CI installs). It opens the local database, creating and migrating it when needed, marks failed the Runs
+  it was closed on, and serves the front end embedded from `web/dist` (`web/embed.go`), or a placeholder page while it
+  is not built. One instance runs: a second launch brings the window forward. Closing the window quits, unless a Run
+  is going: then the app stays in the system tray until the Run ends. `-db` names another file; the default is
+  `nichegraph/nichegraph.db` in the user's configuration directory (`%AppData%` on Windows).
+- `internal/app`: what the window calls, as one Wails service: the Topics, starting a Topic from its first question,
+  asking another question, deleting a Topic, the graph, an Entity's Claims and Posts, a Run's searches, which agent
+  CLIs are installed, and the settings (Runtime, language). Runs go in the background, one per Topic, and their
+  progress reaches the window as the Wails event `run`.
 - `internal/store`: the local database, one SQLite file through `modernc.org/sqlite` (pure Go, no cgo). One
   connection, WAL, `synchronous=FULL`, foreign keys on, pragmas read back after opening; a new file is created 0600
   before SQLite opens it, a folder made for it is 0700 while an existing folder keeps its permissions, and on Unix an
@@ -38,13 +45,14 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   batches of about 2,400 tokens (characters divided by 3); and stores each batch's Posts with the graph taken from
   them in one transaction, merging an Entity of the same normalised name and type and dropping any item that names a
   Post outside its batch or an unknown Entity. Progress goes to an in-process `Hub`, which drops events for a reader
-  that falls behind. Nothing starts a Run yet; the web app does (issue #6).
+  that falls behind.
 
 ## Data
 
 | Table | Holds |
 | --- | --- |
 | `topics` | id, title, created time, when its Posts were last read again by id |
+| `settings` | the app's settings, one row per key (`runtime`, `language`) |
 | `runs` | id, Topic, question, Runtime (`claude-code`, `codex`, `gemini-api`), status (`running`, `succeeded`, `failed`), error of a failed Run, start and end times |
 | `searches` | each search of a Run: subreddit, keyword, Posts found, new Posts, error |
 | `authors` | Reddit user names, shared by every Topic |

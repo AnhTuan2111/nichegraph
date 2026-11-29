@@ -95,6 +95,11 @@ type Search struct {
 	SearchedAt int64
 }
 
+type Setting struct {
+	Key   string
+	Value string
+}
+
 type Topic struct {
 	ID             int64
 	Title          string

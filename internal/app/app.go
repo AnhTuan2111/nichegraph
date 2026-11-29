@@ -1,0 +1,476 @@
+// Package app is what the desktop app's window calls (issue #14, part of #6): each exported method of Service is a
+// Wails service method the front end reaches through generated TypeScript bindings, and a Run's progress goes to the
+// window through an Emitter. Wails itself stays in cmd/nichegraph, so this package is tested without a window.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/AnhTuan2111/nichegraph/internal/run"
+	"github.com/AnhTuan2111/nichegraph/internal/runtime"
+	"github.com/AnhTuan2111/nichegraph/internal/store"
+	"github.com/AnhTuan2111/nichegraph/internal/store/db"
+)
+
+// RunEvent is the name of the event that carries a Run's progress (run.Event) to the window.
+const RunEvent = "run"
+
+// maxTitle caps a Topic's title, taken from its first question, so the sidebar stays readable.
+const maxTitle = 120
+
+// ErrRunGoing refuses a question on a Topic that has a Run going.
+var ErrRunGoing = run.ErrRunGoing
+
+// Emitter sends an event to the window; cmd/nichegraph gives Wails' Event.Emit.
+type Emitter func(name string, data any)
+
+// Runs starts Runs in the background and keeps count of them, so the shell knows whether closing the window may quit.
+type Runs struct {
+	store      *store.Store
+	source     run.Source
+	newRuntime func(name string) (runtime.Runtime, error)
+	emit       Emitter
+	now        func() time.Time
+
+	// ctx is the app's lifetime: closing the app cancels the Runs going.
+	ctx context.Context //nolint:containedctx // The app's lifetime, which every background Run follows.
+
+	mu      sync.Mutex
+	going   map[int64]bool
+	wg      sync.WaitGroup
+	onEmpty func()
+}
+
+// NewRuns returns the Runs of the app; ctx ends when the app quits.
+func NewRuns(ctx context.Context, st *store.Store, source run.Source, emit Emitter) *Runs {
+	return &Runs{
+		store: st, source: source, newRuntime: NewRuntime, emit: emit, now: time.Now, ctx: ctx,
+		going: map[int64]bool{},
+	}
+}
+
+// NewRuntime returns the Runtime the settings name.
+func NewRuntime(name string) (runtime.Runtime, error) {
+	switch name {
+	case "claude-code":
+		return runtime.ClaudeCode{Path: "claude"}, nil
+	case "codex":
+		return runtime.Codex{Path: "codex"}, nil
+	default:
+		return nil, fmt.Errorf("runtime %q is not available", name)
+	}
+}
+
+// Recover marks failed the Runs the app was closed on (FailInterruptedRuns), so their Topics can run again. The shell
+// calls it once on start.
+func (r *Runs) Recover(ctx context.Context) error {
+	if _, err := r.store.FailInterruptedRuns(ctx, store.NullInt64(r.now().UnixMilli())); err != nil {
+		return fmt.Errorf("marking interrupted runs: %w", err)
+	}
+
+	return nil
+}
+
+// Going is how many Runs are going.
+func (r *Runs) Going() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return len(r.going)
+}
+
+// OnEmpty sets what happens when the last Run going ends; the shell quits then if the window was closed.
+func (r *Runs) OnEmpty(f func()) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.onEmpty = f
+}
+
+// Wait blocks until every Run started has ended.
+func (r *Runs) Wait() {
+	r.wg.Wait()
+}
+
+// start begins a Run of the question on the Topic in the background.
+func (r *Runs) start(topicID int64, question, runtimeName string) error {
+	rt, err := r.newRuntime(runtimeName)
+	if err != nil {
+		return err
+	}
+
+	r.mu.Lock()
+	if r.going[topicID] {
+		r.mu.Unlock()
+
+		return ErrRunGoing
+	}
+
+	r.going[topicID] = true
+	r.mu.Unlock()
+
+	hub := run.NewHub()
+	subCtx, unsubscribe := context.WithCancel(r.ctx)
+	events := hub.Subscribe(subCtx, topicID)
+	forwarded := make(chan struct{})
+	ended := false // a done or failed event reached the window
+
+	go func() {
+		defer close(forwarded)
+
+		for e := range events {
+			ended = ended || e.Step == run.StepDone || e.Step == run.StepFailed
+			r.emit(RunEvent, e)
+		}
+	}()
+
+	runner := &run.Runner{Store: r.store, Source: r.source, Runtime: rt, Events: hub, Now: r.now}
+
+	r.wg.Go(func() {
+		// The Run's error is recorded on the Run and sent as its last event; nothing else waits for it.
+		runID, err := runner.Run(r.ctx, topicID, question)
+
+		unsubscribe()
+		<-forwarded
+
+		// A Run that could not be started or finished in the store sends no last event either.
+		// The hub drops events for a reader that falls behind, the last one included; the window still learns how the
+		// Run ended (CodeRabbit on #15).
+		switch {
+		case ended:
+		case err != nil:
+			r.emit(RunEvent, run.Event{TopicID: topicID, RunID: runID, Step: run.StepFailed, Message: err.Error()})
+		default:
+			r.emit(RunEvent, run.Event{TopicID: topicID, RunID: runID, Step: run.StepDone})
+		}
+
+		r.mu.Lock()
+		delete(r.going, topicID)
+		empty, onEmpty := len(r.going) == 0, r.onEmpty
+		r.mu.Unlock()
+
+		if empty && onEmpty != nil {
+			onEmpty()
+		}
+	})
+
+	return nil
+}
+
+func (r *Runs) isGoing(topicID int64) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.going[topicID]
+}
+
+// whileIdle runs fn while no Run of the Topic is going, and keeps any from starting until fn returns, so deleting a
+// Topic and starting a Run on it cannot interleave (CodeRabbit on #15).
+func (r *Runs) whileIdle(topicID int64, fn func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.going[topicID] {
+		return ErrRunGoing
+	}
+
+	return fn()
+}
+
+// Service holds the operations the window calls (issue #6, "The operations").
+type Service struct {
+	store *store.Store
+	runs  *Runs
+	setup func(ctx context.Context) Setup
+}
+
+// NewService returns the window's operations.
+func NewService(st *store.Store, runs *Runs) *Service {
+	return &Service{store: st, runs: runs, setup: findTools}
+}
+
+// Topic is one Topic in the sidebar.
+type Topic struct {
+	ID        int64  `json:"id"`
+	Title     string `json:"title"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
+// Run is one Run of a Topic.
+type Run struct {
+	ID         int64  `json:"id"`
+	Question   string `json:"question"`
+	Runtime    string `json:"runtime"`
+	Status     string `json:"status"`
+	Error      string `json:"error"`
+	StartedAt  int64  `json:"startedAt"`
+	FinishedAt int64  `json:"finishedAt"`
+}
+
+// TopicDetail is a Topic with its Runs, newest first, and whether one is going.
+type TopicDetail struct {
+	Topic
+
+	Runs  []Run `json:"runs"`
+	Going bool  `json:"going"`
+}
+
+// ListTopics returns the sidebar's Topics, newest first.
+func (s *Service) ListTopics(ctx context.Context) ([]Topic, error) {
+	rows, err := s.store.ListTopics(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("listing topics: %w", err)
+	}
+
+	topics := make([]Topic, 0, len(rows))
+	for _, t := range rows {
+		topics = append(topics, Topic{ID: t.ID, Title: t.Title, CreatedAt: t.CreatedAt})
+	}
+
+	return topics, nil
+}
+
+// StartTopic makes a Topic from its first question, titled with the question, and starts its first Run.
+func (s *Service) StartTopic(ctx context.Context, question string) (Topic, error) {
+	question = strings.TrimSpace(question)
+	if question == "" {
+		return Topic{}, errors.New("the question is empty")
+	}
+
+	title := question
+	if runes := []rune(title); len(runes) > maxTitle {
+		title = string(runes[:maxTitle-1]) + "…"
+	}
+
+	t, err := s.store.CreateTopic(ctx, db.CreateTopicParams{Title: title, CreatedAt: s.runs.now().UnixMilli()})
+	if err != nil {
+		return Topic{}, fmt.Errorf("creating the topic: %w", err)
+	}
+
+	if err := s.Ask(ctx, t.ID, question); err != nil {
+		return Topic{}, err
+	}
+
+	return Topic{ID: t.ID, Title: t.Title, CreatedAt: t.CreatedAt}, nil
+}
+
+// GetTopic returns a Topic with its Runs.
+func (s *Service) GetTopic(ctx context.Context, id int64) (TopicDetail, error) {
+	t, err := s.store.GetTopic(ctx, id)
+	if err != nil {
+		return TopicDetail{}, fmt.Errorf("reading topic %d: %w", id, err)
+	}
+
+	rows, err := s.store.ListRuns(ctx, id)
+	if err != nil {
+		return TopicDetail{}, fmt.Errorf("listing runs: %w", err)
+	}
+
+	detail := TopicDetail{
+		Topic: Topic{ID: t.ID, Title: t.Title, CreatedAt: t.CreatedAt}, Runs: make([]Run, 0, len(rows)),
+		Going: s.runs.isGoing(id),
+	}
+
+	for _, r := range rows {
+		detail.Runs = append(detail.Runs, Run{
+			ID: r.ID, Question: r.Question, Runtime: r.Runtime, Status: r.Status, Error: r.Error.String,
+			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt.Int64,
+		})
+	}
+
+	return detail, nil
+}
+
+// DeleteTopic deletes a Topic and everything its Runs added; a Topic with a Run going is kept.
+func (s *Service) DeleteTopic(ctx context.Context, id int64) error {
+	err := s.runs.whileIdle(id, func() error {
+		return s.store.Tx(ctx, func(q *db.Queries) error {
+			if _, err := q.DeleteTopic(ctx, id); err != nil {
+				return fmt.Errorf("deleting topic %d: %w", id, err)
+			}
+
+			// Authors no other Topic uses go too (ADR on keeping Posts, decision 3).
+			if err := q.DeleteUnusedAuthors(ctx); err != nil {
+				return fmt.Errorf("deleting unused authors: %w", err)
+			}
+
+			return nil
+		})
+	})
+	if errors.Is(err, ErrRunGoing) {
+		return err
+	}
+
+	if err != nil {
+		return fmt.Errorf("deleting the topic: %w", err)
+	}
+
+	return nil
+}
+
+// Ask starts a Run of another question on the Topic, with the Runtime in the settings. Its progress arrives as
+// RunEvent events.
+func (s *Service) Ask(ctx context.Context, topicID int64, question string) error {
+	question = strings.TrimSpace(question)
+	if question == "" {
+		return errors.New("the question is empty")
+	}
+
+	if _, err := s.store.GetTopic(ctx, topicID); err != nil {
+		return fmt.Errorf("reading topic %d: %w", topicID, err)
+	}
+
+	settings, err := s.Settings(ctx)
+	if err != nil {
+		return err
+	}
+
+	// The Run outlives this call: it follows the app's lifetime, not the window's request.
+	return s.runs.start(topicID, question, settings.Runtime) //nolint:contextcheck // See above.
+}
+
+// Node is one Entity of the graph, with the number of Posts it rests on.
+type Node struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Icon        string `json:"icon"`
+	Description string `json:"description"`
+	Posts       int64  `json:"posts"`
+}
+
+// Link is one Relationship of the graph.
+type Link struct {
+	Source      int64  `json:"source"`
+	Target      int64  `json:"target"`
+	Description string `json:"description"`
+}
+
+// Graph is a Topic's graph in the shape 3d-force-graph reads.
+type Graph struct {
+	Nodes []Node `json:"nodes"`
+	Links []Link `json:"links"`
+}
+
+// Graph returns a Topic's graph.
+func (s *Service) Graph(ctx context.Context, topicID int64) (Graph, error) {
+	nodes, err := s.store.GraphNodes(ctx, topicID)
+	if err != nil {
+		return Graph{}, fmt.Errorf("reading the graph's nodes: %w", err)
+	}
+
+	links, err := s.store.ListRelationships(ctx, topicID)
+	if err != nil {
+		return Graph{}, fmt.Errorf("reading the graph's links: %w", err)
+	}
+
+	g := Graph{Nodes: make([]Node, 0, len(nodes)), Links: make([]Link, 0, len(links))}
+
+	for _, n := range nodes {
+		g.Nodes = append(g.Nodes, Node{
+			ID: n.ID, Name: n.Name, Type: n.Type, Icon: n.Icon, Description: n.Description, Posts: n.Posts,
+		})
+	}
+
+	for _, l := range links {
+		g.Links = append(g.Links, Link{Source: l.SourceID, Target: l.TargetID, Description: l.Description})
+	}
+
+	return g, nil
+}
+
+// Claim is a Claim about an Entity, its distinct Authors and the Posts behind it.
+type Claim struct {
+	ID      int64    `json:"id"`
+	Text    string   `json:"text"`
+	Authors int64    `json:"authors"`
+	PostIDs []string `json:"postIds"`
+}
+
+// Post is a post or comment behind an Entity.
+type Post struct {
+	ID       string `json:"id"`
+	ParentID string `json:"parentId"`
+	Author   string `json:"author"`
+	Text     string `json:"text"`
+	Link     string `json:"link"`
+	PostedAt int64  `json:"postedAt"`
+	Ad       bool   `json:"ad"`
+}
+
+// EntityDetail is what the node panel shows.
+type EntityDetail struct {
+	Node
+
+	Claims []Claim `json:"claims"`
+	Posts  []Post  `json:"posts"`
+}
+
+// Entity returns an Entity with its Claims and Posts.
+func (s *Service) Entity(ctx context.Context, id int64) (EntityDetail, error) {
+	e, err := s.store.GetEntity(ctx, id)
+	if err != nil {
+		return EntityDetail{}, fmt.Errorf("reading entity %d: %w", id, err)
+	}
+
+	claims, err := s.store.ListEntityClaims(ctx, id)
+	if err != nil {
+		return EntityDetail{}, fmt.Errorf("listing claims: %w", err)
+	}
+
+	posts, err := s.store.ListEntityPosts(ctx, id)
+	if err != nil {
+		return EntityDetail{}, fmt.Errorf("listing posts: %w", err)
+	}
+
+	d := EntityDetail{
+		Node: Node{
+			ID: e.ID, Name: e.Name, Type: e.Type, Icon: e.Icon, Description: e.Description, Posts: int64(len(posts)),
+		},
+		Claims: make([]Claim, 0, len(claims)), Posts: make([]Post, 0, len(posts)),
+	}
+
+	for _, c := range claims {
+		d.Claims = append(d.Claims, Claim{
+			ID: c.ID, Text: c.Text, Authors: c.Authors, PostIDs: strings.Split(c.PostIds, ","),
+		})
+	}
+
+	for _, p := range posts {
+		d.Posts = append(d.Posts, Post{
+			ID: p.RedditID, ParentID: p.ParentRedditID.String, Author: p.Author, Text: p.Text, Link: p.Link,
+			PostedAt: p.PostedAt, Ad: p.IsAd == 1,
+		})
+	}
+
+	return d, nil
+}
+
+// Search is one search of a Run.
+type Search struct {
+	Subreddit string `json:"subreddit"`
+	Query     string `json:"query"`
+	Found     int64  `json:"found"`
+	New       int64  `json:"new"`
+	Error     string `json:"error"`
+}
+
+// Searches returns what a Run searched, for the Run errors screens.
+func (s *Service) Searches(ctx context.Context, runID int64) ([]Search, error) {
+	rows, err := s.store.ListSearches(ctx, runID)
+	if err != nil {
+		return nil, fmt.Errorf("listing searches: %w", err)
+	}
+
+	out := make([]Search, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Search{Subreddit: r.Subreddit, Query: r.Query, Found: r.Found, New: r.New, Error: r.Error.String})
+	}
+
+	return out, nil
+}

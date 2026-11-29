@@ -54,9 +54,13 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/ci/go.sum
+      # Wails builds the desktop app against GTK and WebKitGTK on Linux, as its own workflow installs them
+      # (wailsapp/wails .github/workflows/build-and-test-v3.yml at v3.1.0; Wails 3 uses GTK 4 by default).
+      - name: GTK and WebKitGTK
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev
       - name: gofmt
         run: |
-          files="$(gofmt -l cmd internal)"
+          files="$(gofmt -l cmd internal web)"
           test -z "$files" || { printf 'gofmt needed:\n%s\n' "$files"; exit 1; }
       - name: go mod tidy
         run: |
@@ -87,6 +91,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Wails builds the desktop app against GTK and WebKitGTK on Linux, as its own workflow installs them
+      # (wailsapp/wails .github/workflows/build-and-test-v3.yml at v3.1.0; Wails 3 uses GTK 4 by default).
+      - name: GTK and WebKitGTK
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev
       - name: go test
         run: go test ./...
 
@@ -101,6 +109,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Wails builds the desktop app against GTK and WebKitGTK on Linux, as its own workflow installs them
+      # (wailsapp/wails .github/workflows/build-and-test-v3.yml at v3.1.0; Wails 3 uses GTK 4 by default).
+      - name: GTK and WebKitGTK
+        run: sudo apt-get update -y && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev libwayland-dev
       - name: go test -race
         run: go test -race ./...
 
