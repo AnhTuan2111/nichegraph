@@ -190,5 +190,10 @@
   {"key": "flower", "name": "Flower", "icon": "flower", "color": "magenta", "shadow": "secondary"},
   {"key": "waves", "name": "Waves", "icon": "waves", "color": "sky", "shadow": "primary"},
   {"key": "storm", "name": "Storm", "icon": "lightning", "color": "yellow", "shadow": "secondary"},
-  {"key": "wildfire", "name": "Wildfire", "icon": "fire", "color": "orange", "shadow": "secondary"}
+  {"key": "wildfire", "name": "Wildfire", "icon": "fire", "color": "orange", "shadow": "secondary"},
+  {"key": "landmark", "name": "Landmark", "icon": "castle-turret", "color": "brown", "shadow": "secondary"},
+  {"key": "temple", "name": "Temple", "icon": "hands-praying", "color": "yellow", "shadow": "secondary"},
+  {"key": "road", "name": "Road", "icon": "road-horizon", "color": "grey", "shadow": "secondary"},
+  {"key": "website", "name": "Website", "icon": "globe", "color": "cyan", "shadow": "primary"},
+  {"key": "campaign", "name": "Campaign", "icon": "megaphone", "color": "magenta", "shadow": "secondary"}
 ]

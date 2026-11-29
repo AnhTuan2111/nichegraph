@@ -50,7 +50,7 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   --output-schema`, read-only sandbox, in a temporary folder). `Plan` and `Extract` fill the prompts in
   `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 5 subreddits, not the very large
   ones, and at most 10 short keywords, most important first.
-- `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (192), each with its Phosphor icon,
+- `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (197), each with its Phosphor icon,
   `--icon-*` colour and shadow colour, in `types.json`. The extract prompt lists the keys and the model picks one;
   the window gets each node's look from it.
 - `internal/run`: drives a Run. It reads the Topic's Posts again by id when the last check is over 48 hours old and

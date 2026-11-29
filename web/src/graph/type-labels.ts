@@ -194,4 +194,9 @@ export const viTypeLabels: Record<string, string> = {
   waves: "Sóng",
   storm: "Bão",
   wildfire: "Cháy rừng",
+  landmark: "Công trình",
+  temple: "Đền chùa",
+  road: "Đường",
+  website: "Website",
+  campaign: "Chiến dịch",
 }
