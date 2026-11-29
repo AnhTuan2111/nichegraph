@@ -58,7 +58,7 @@ risk of each route is known. Requests were sent once, logged out, on 30 November
   Playwright with an `ms_token` "from your cookies on tiktok.com"; its README warns of `EmptyResponseException`, "TikTok
   is blocking the request and detects you're a bot". Comment-only scrapers exist (RomySaputraSihananda/tiktok-comment-scrapper,
   pushed December 2025).
-- **TikTok's terms** for the rest of the world, Vietnam included, forbid to "use automated scripts to collect
+- **TikTok's terms** for the rest of the world (which would cover Vietnam; inferred from the page's name) forbid to "use automated scripts to collect
   information from or otherwise interact with the Services"
   ([Terms of Service](https://www.tiktok.com/legal/page/row/terms-of-service/en)); the US terms forbid to "scrape,
   crawl, export or otherwise extract any data or content in any form, for any purpose, from the Platform using any
