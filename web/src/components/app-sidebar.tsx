@@ -18,7 +18,7 @@ function NavItem({ label, active, onClick }: { label: string; active: boolean; o
       onClick={onClick}
       title={label}
       className={cn(
-        "flex w-full cursor-pointer items-center px-3 py-2.5 text-left text-sm",
+        "press-row flex w-full cursor-pointer items-center px-3 py-2.5 text-left text-sm",
         active
           ? "border-l-[3px] border-primary bg-accent pl-[9px] font-semibold text-foreground"
           : "text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -43,7 +43,8 @@ function UserMenu({
   const t = useStrings()
 
   // Figma "User menu" (26:2464): muted, 1px border, radius 8, padding 6, gap 2; items Medium 14, padding 9 10.
-  const item = "flex w-full cursor-pointer items-center rounded-md px-2.5 py-[9px] text-left text-sm font-medium"
+  const item =
+    "press-row flex w-full cursor-pointer items-center rounded-md px-2.5 py-[9px] text-left text-sm font-medium"
 
   return (
     <div
@@ -51,7 +52,7 @@ function UserMenu({
       role="menu"
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-0.5 rounded-lg border bg-muted p-1.5"
+      className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex origin-bottom flex-col gap-0.5 rounded-lg border bg-muted p-1.5 motion-safe:animate-pop-up"
     >
       <button type="button" role="menuitem" className={cn(item, "hover:bg-accent")} onClick={onSettings}>
         {t.settings}
@@ -95,7 +96,7 @@ function UserRow({ name, runtime, onSettings, onHelp }: {
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full cursor-pointer items-center gap-2.5 rounded-md bg-muted p-2 text-left hover:bg-accent"
+        className="press-row flex w-full cursor-pointer items-center gap-2.5 rounded-md bg-muted p-2 text-left hover:bg-accent"
       >
         <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-bold text-primary-foreground">
           {name.slice(0, 1).toUpperCase()}

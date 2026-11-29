@@ -28,7 +28,7 @@ function TypeChip({
       aria-pressed={on}
       onClick={onToggle}
       className={cn(
-        "flex cursor-pointer items-center gap-1.5 rounded-full border bg-card py-[5px] pr-2.5 pl-2",
+        "press-row flex cursor-pointer items-center gap-1.5 rounded-full border bg-card py-[5px] pr-2.5 pl-2",
         !on && "opacity-40",
       )}
     >

@@ -198,7 +198,7 @@ function RunsMenu({ runs, progress, label }: { runs: Run[]; progress: Map<number
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={cn(
-          "flex cursor-pointer items-center gap-2 rounded-md border py-2 pr-3 pl-3.5",
+          "press-row flex cursor-pointer items-center gap-2 rounded-md border py-2 pr-3 pl-3.5",
           open ? "bg-accent" : "bg-card hover:bg-muted",
         )}
       >
@@ -208,11 +208,11 @@ function RunsMenu({ runs, progress, label }: { runs: Run[]; progress: Map<number
           weight="fill"
           size={14}
           aria-hidden="true"
-          className={cn("text-muted-foreground transition-transform", open && "rotate-180")}
+          className={cn("text-muted-foreground transition-transform duration-[440ms] ease-spring", open && "rotate-180")}
         />
       </button>
       {open && (
-        <div className="absolute top-[calc(100%+8px)] right-0 z-20 flex max-h-[70vh] w-[400px] flex-col gap-1 overflow-y-auto rounded-lg border bg-card p-1.5">
+        <div className="absolute top-[calc(100%+8px)] right-0 z-20 flex max-h-[70vh] w-[400px] origin-top-right flex-col gap-1 overflow-y-auto rounded-lg border bg-card p-1.5 motion-safe:animate-pop-down">
           {runs.map((run, i) => (
             <RunItem key={run.id} run={run} number={runs.length - i} progress={progress.get(run.id)} />
           ))}
