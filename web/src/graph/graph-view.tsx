@@ -32,6 +32,8 @@ type GraphNode = Node & {
   __label?: THREE.Sprite
   __labelOn?: boolean
   __dim?: boolean
+  // The icon's opacity fades towards this every frame (#37).
+  __alpha?: number
   fx?: number
   fy?: number
   fz?: number
@@ -158,6 +160,35 @@ function graphCentre(all: GraphNode[], links: GraphLink[]): THREE.Vector3 {
   return nodes.length > 0 ? c.divideScalar(nodes.length) : c
 }
 
+// How long the camera takes to travel, and its ease: bl00d.money's fitTo, a 1,100 ms d3-zoom transition with
+// d3.easeCubicInOut (#37).
+const FLY_MS = 1100
+const easeCubicInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+
+// How fast a node's opacity follows its target: bl00d.money's `n.al += (tg - n.al) * Math.min(1, dt * 4)` (#37).
+const FADE_PER_SECOND = 4
+
+type CameraGoal = { position: THREE.Vector3; target: THREE.Vector3 }
+
+// The whole graph in view, from the direction the camera looks from: the linked nodes within the 95th percentile of
+// their distance from the centre, since a real Topic has a few nodes far out and framing them all left the rest a few
+// pixels across (first real Run, 2026-11-29).
+function overview(fg: ForceGraph3DInstance): CameraGoal | null {
+  const all = fg.graphData().nodes as GraphNode[]
+  const links = fg.graphData().links as GraphLink[]
+  const nodes = linkedNodes(all, links)
+  if (nodes.length === 0) return null
+  const c = graphCentre(all, links)
+  const reach = nodes
+    .map((n) => c.distanceTo(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0)))
+    .sort((a, b) => a - b)[Math.floor((nodes.length - 1) * 0.95)]!
+  const camera = fg.camera() as THREE.PerspectiveCamera
+  const fov = (camera.fov * Math.PI) / 180
+  const d = Math.max((reach / Math.tan(fov / 2)) * 0.9, 80)
+  const dir = camera.position.clone().sub(c).normalize()
+  return { position: c.clone().addScaledVector(dir, d), target: c }
+}
+
 export type GraphViewProps = {
   graph: Graph
   hiddenTypes: Set<string>
@@ -172,6 +203,9 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
   const element = useRef<HTMLDivElement>(null)
   const instance = useRef<ForceGraph3DInstance | null>(null)
   const pendingFit = useRef(false)
+  // Starts a camera move; set once the graph exists (#37).
+  const fly = useRef<(goal: CameraGoal, ms?: number) => void>(() => undefined)
+  const wasSelected = useRef(false)
   // The claims that carry a label; read again when a claim's object is made after the selection changed.
   const labelled = useRef<Set<string>>(new Set())
   // The selection as last styled: an object made after it (a claim of a newly expanded entity) starts ringed or dimmed
@@ -204,23 +238,35 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     fg.cameraPosition({ x: 0, y: 0, z: 230 })
 
     // Frames the graph once its first layout settles, keeping the direction the camera looks from (the draft's
-    // fitView). The frame holds the linked nodes within the 95th percentile of their distance from the centre: a real Topic
-    // has a few nodes far out, and framing them all left the rest a few pixels across (first real Run, 2026-11-29).
+    // fitView).
     fg.onEngineStop(() => {
       if (!pendingFit.current) return
       pendingFit.current = false
-      const nodes = linkedNodes(fg.graphData().nodes as GraphNode[], fg.graphData().links as GraphLink[])
-      if (nodes.length === 0) return
-      const c = graphCentre(fg.graphData().nodes as GraphNode[], fg.graphData().links as GraphLink[])
-      const reach = nodes
-        .map((n) => c.distanceTo(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0)))
-        .sort((a, b) => a - b)[Math.floor((nodes.length - 1) * 0.95)]!
-      const camera = fg.camera() as THREE.PerspectiveCamera
-      const fov = (camera.fov * Math.PI) / 180
-      const d = Math.max((reach / Math.tan(fov / 2)) * 0.9, 80)
-      const dir = camera.position.clone().sub(c).normalize()
-      fg.cameraPosition({ x: c.x + dir.x * d, y: c.y + dir.y * d, z: c.z + dir.z * d }, { x: c.x, y: c.y, z: c.z }, 900)
+      const goal = overview(fg)
+      if (goal) fly.current(goal)
     })
+
+    // The camera's moves are the app's own rather than three-render-objects' tween, which turns the view in a third of
+    // the time it takes to travel: position and the point looked at go together on bl00d.money's ease. The orbit
+    // controls look at their target, so leaving it there keeps the view turning around it afterwards. Grabbing the
+    // view stops the move (#37).
+    const controls = fg.controls() as unknown as {
+      target: THREE.Vector3
+      addEventListener: (type: string, listener: () => void) => void
+    }
+    let move: { from: CameraGoal; to: CameraGoal; start: number; ms: number } | null = null
+    controls.addEventListener("start", () => {
+      move = null
+    })
+    fly.current = (goal, ms = FLY_MS) => {
+      const camera = fg.camera() as THREE.PerspectiveCamera
+      move = {
+        from: { position: camera.position.clone(), target: controls.target.clone() },
+        to: goal,
+        start: performance.now(),
+        ms,
+      }
+    }
 
 
     const charge = fg.d3Force("charge") as unknown as { strength: (v: number) => void } | undefined
@@ -242,11 +288,29 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     observer.observe(el)
 
     let frame = 0
+    let last = performance.now()
     const position = new THREE.Vector3()
-    const updateLabels = () => {
+    const updateLabels = (now: number) => {
       const camera = fg.camera() as THREE.PerspectiveCamera
+      const dt = Math.min(0.1, (now - last) / 1000)
+      last = now
+
+      if (move) {
+        const t = Math.min(1, (now - move.start) / move.ms)
+        const e = easeCubicInOut(t)
+        camera.position.lerpVectors(move.from.position, move.to.position, e)
+        controls.target.lerpVectors(move.from.target, move.to.target, e)
+        camera.lookAt(controls.target)
+        if (t === 1) move = null
+      }
+
       const k = el.clientHeight / (2 * Math.tan((camera.fov * Math.PI) / 360))
       for (const n of fg.graphData().nodes as GraphNode[]) {
+        if (n.__icon) {
+          const goal = n.__dim ? DIM : 1
+          n.__alpha = (n.__alpha ?? goal) + (goal - (n.__alpha ?? goal)) * Math.min(1, dt * FADE_PER_SECOND)
+          n.__icon.material.opacity = n.__alpha
+        }
         const label = n.__label
         if (!label) continue
         label.getWorldPosition(position)
@@ -255,7 +319,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         const h = (Math.min(natural, LABEL_MAX_PX[n.kind === "claim" ? "claim" : "entity"]) * d) / k
         label.scale.set(label.userData.aspect * h, h, 1)
         const [lo, hi] = LABEL_FADE_PX
-        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__dim ? DIM : 1)
+        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__alpha ?? 1)
         label.material.opacity = alpha
         label.visible = Boolean(n.__labelOn) && alpha > 0
       }
@@ -315,7 +379,6 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         n.__ring!.visible = isSelected
         if (n.kind === "claim") n.__labelOn = topClaims.has(n.id) || n.id === selected
         n.__dim = focusEntity ? !focus.has(n.id) : false
-        n.__icon.material.opacity = n.__dim ? DIM : 1
         n.__label!.material.depthTest = !isSelected
         n.__label!.renderOrder = isSelected ? 10 : 0
       }
@@ -324,10 +387,15 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         if (l.__mat) l.__mat.opacity = adLinkOpacity(l, styled.current.focus)
       }
 
-      fg.nodeVisibility((n: NodeObject) => !hiddenTypes.has(typeKey(n as GraphNode)))
+      // With nothing selected, the last expanded entity's claims stay in the data but out of sight: removing them would
+      // change the data and reheat the whole layout, which pushed every node about on deselecting (owner, 2026-11-30;
+      // #37).
+      const claimsHidden = !selectedNode && hiddenTypes.has("claim")
+      const shown = (n?: GraphNode) => !hiddenTypes.has(typeKey(n)) && !(claimsHidden && n?.kind === "claim")
+      fg.nodeVisibility((n: NodeObject) => shown(n as GraphNode))
         .linkVisibility((l: LinkObject) => {
           const gl = l as GraphLink
-          return !hiddenTypes.has(typeKey(end(gl.source))) && !hiddenTypes.has(typeKey(end(gl.target)))
+          return shown(end(gl.source)) && shown(end(gl.target))
         })
         .linkColor((l: LinkObject) => {
           const gl = l as GraphLink
@@ -412,7 +480,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       ring.scale.set(size * 1.45, size * 1.45, 1)
       ring.visible = styled.current.ringed.has(n.id)
       n.__dim = styled.current.focus ? !styled.current.focus.has(n.id) : false
-      icon.material.opacity = n.__dim ? DIM : 1
+      n.__alpha = n.__dim ? DIM : 1
+      icon.material.opacity = n.__alpha
       group.add(ring)
       const isClaim = n.kind === "claim"
       const text = isClaim ? `${n.name} · ${n.ad ? state.current.adLabel : n.authors}` : n.name
@@ -478,9 +547,14 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       const distance = 170
       // A node at the centre (the place a Topic is about often is) keeps the direction the camera looks from.
       const away = node.distanceTo(centre) > 1 ? node.clone().sub(centre) : camera.position.clone().sub(centre)
-      const position = node.clone().addScaledVector(away.normalize(), distance)
-      fg.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, 1200)
+      fly.current({ position: node.clone().addScaledVector(away.normalize(), distance), target: centre })
+    } else if (!selectedNode && wasSelected.current) {
+      // Deselecting only pulls the camera back to the whole graph, as bl00d.money's fitTo does when the focus is
+      // cleared (#37).
+      const goal = overview(fg)
+      if (goal) fly.current(goal)
     }
+    wasSelected.current = Boolean(selectedNode)
   }, [selected, hiddenTypes, graph, expanded])
 
   return <div ref={element} className="absolute inset-0" />
