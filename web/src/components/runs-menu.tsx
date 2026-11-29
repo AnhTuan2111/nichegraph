@@ -208,7 +208,7 @@ function RunsMenu({ runs, progress, label }: { runs: Run[]; progress: Map<number
           weight="fill"
           size={14}
           aria-hidden="true"
-          className={cn("text-muted-foreground transition-transform duration-300 ease-spring", open && "rotate-180")}
+          className={cn("text-muted-foreground transition-transform duration-[440ms] ease-spring", open && "rotate-180")}
         />
       </button>
       {open && (
