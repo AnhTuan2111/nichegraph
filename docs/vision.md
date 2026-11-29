@@ -58,6 +58,11 @@ Agreed on 23 November 2026, changing the shape above:
   a skill: tools do the fixed work (driving the browser, fetching posts, filtering comments) without a model, and a
   model only groups and analyses what was fetched. The model is reached through an agent, an API key or the
   subscription already logged in on the machine (owner, 2026-11-23).
+- **A desktop app first; the website is a trial.** The app is installed on the person's machine, keeps every topic
+  in a file there and calls Claude Code or Codex on the person's own subscription, in a window of its own rather than
+  a browser tab on `127.0.0.1`. A trial on nichegraph.com may come later: it runs in the browser tab, keeps nothing
+  once the browser forgets it, and calls the model with a key the person enters. Signing in and backing up to the hub
+  are for the installed app ([#6](https://github.com/AnhTuan2111/nichegraph/issues/6); owner, 2026-11-29).
 - **One topic, one growing graph.** Each topic has its own graph. Later research on the same topic adds to it, or
   edits and removes from it, instead of starting over (owner, 2026-11-23).
 - **The graph follows [3d-force-graph](https://github.com/vasturiano/3d-force-graph) alone.** bl00d.money was the first
@@ -146,6 +151,5 @@ Each is decided with the owner, one at a time, and recorded in an issue.
 
 1. Which Go library drives the browser, once a source needs one; Reddit does not
    ([research](research/2026-11-28-reddit-access.md)).
-2. How friends find each other on the hub, and how a person who loses every device gets their keys back.
-3. What a phone does: the agent CLIs (Claude Code, Codex) do not run on a phone, so a phone either runs Runs through
+2. What a phone does: the agent CLIs (Claude Code, Codex) do not run on a phone, so a phone either runs Runs through
    an API key or shows topics carried over from the person's computer.
