@@ -85,10 +85,6 @@ func serve(ctx context.Context, st *store.Store) error {
 	source := arcticshift.New(&http.Client{Timeout: sourceTimeout}, arcticshift.DefaultBaseURL)
 	runs := app.NewRuns(ctx, st, source, emit)
 
-	if err := runs.Recover(ctx); err != nil {
-		return err
-	}
-
 	var window *application.WebviewWindow
 
 	wailsApp = application.New(application.Options{
@@ -111,6 +107,12 @@ func serve(ctx context.Context, st *store.Store) error {
 		Linux:   application.LinuxOptions{DisableQuitOnLastWindowClosed: true},
 	})
 
+	// Only now is this the one instance: a second launch has exited inside application.New, so it never marks the
+	// first one's Runs as interrupted (CodeRabbit on #15).
+	if err := runs.Recover(ctx); err != nil {
+		return err
+	}
+
 	window = wailsApp.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title: "NicheGraph", Width: 1280, Height: 800, MinWidth: 960, MinHeight: 600, URL: "/",
 	})
@@ -126,6 +128,11 @@ func serve(ctx context.Context, st *store.Store) error {
 
 		window.Hide()
 		e.Cancel()
+
+		// The last Run may have ended between the count and the hide, before OnEmpty could see a hidden window.
+		if runs.Going() == 0 {
+			wailsApp.Quit()
+		}
 	})
 
 	runs.OnEmpty(func() {

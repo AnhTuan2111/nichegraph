@@ -291,3 +291,18 @@ func TestNewRuntime(t *testing.T) {
 	_, err = NewRuntime("gemini-api")
 	require.Error(t, err)
 }
+
+// A Run whose start the store refuses still tells the window it failed.
+func TestRunThatCannotStartSendsAFailedEvent(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, fakeRuntime{})
+
+	require.NoError(t, f.runs.start(9999, "q", "claude-code"), "the topic does not exist, so the run fails to start")
+	f.runs.Wait()
+
+	e := f.lastEvent()
+	assert.Equal(t, run.StepFailed, e.Step)
+	assert.Equal(t, int64(9999), e.TopicID)
+	assert.NotEmpty(t, e.Message)
+}

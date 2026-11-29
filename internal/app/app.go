@@ -118,11 +118,13 @@ func (r *Runs) start(topicID int64, question, runtimeName string) error {
 	subCtx, unsubscribe := context.WithCancel(r.ctx)
 	events := hub.Subscribe(subCtx, topicID)
 	forwarded := make(chan struct{})
+	ended := false // a done or failed event reached the window
 
 	go func() {
 		defer close(forwarded)
 
 		for e := range events {
+			ended = ended || e.Step == run.StepDone || e.Step == run.StepFailed
 			r.emit(RunEvent, e)
 		}
 	}()
@@ -131,10 +133,16 @@ func (r *Runs) start(topicID int64, question, runtimeName string) error {
 
 	r.wg.Go(func() {
 		// The Run's error is recorded on the Run and sent as its last event; nothing else waits for it.
-		_, _ = runner.Run(r.ctx, topicID, question)
+		runID, err := runner.Run(r.ctx, topicID, question)
 
 		unsubscribe()
 		<-forwarded
+
+		// A Run that could not be started or finished in the store sends no last event; the window still learns it
+		// failed (CodeRabbit on #15).
+		if err != nil && !ended {
+			r.emit(RunEvent, run.Event{TopicID: topicID, RunID: runID, Step: run.StepFailed, Message: err.Error()})
+		}
 
 		r.mu.Lock()
 		delete(r.going, topicID)
@@ -154,6 +162,19 @@ func (r *Runs) isGoing(topicID int64) bool {
 	defer r.mu.Unlock()
 
 	return r.going[topicID]
+}
+
+// whileIdle runs fn while no Run of the Topic is going, and keeps any from starting until fn returns, so deleting a
+// Topic and starting a Run on it cannot interleave (CodeRabbit on #15).
+func (r *Runs) whileIdle(topicID int64, fn func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.going[topicID] {
+		return ErrRunGoing
+	}
+
+	return fn()
 }
 
 // Service holds the operations the window calls (issue #6, "The operations").
@@ -262,22 +283,24 @@ func (s *Service) GetTopic(ctx context.Context, id int64) (TopicDetail, error) {
 
 // DeleteTopic deletes a Topic and everything its Runs added; a Topic with a Run going is kept.
 func (s *Service) DeleteTopic(ctx context.Context, id int64) error {
-	if s.runs.isGoing(id) {
-		return ErrRunGoing
+	err := s.runs.whileIdle(id, func() error {
+		return s.store.Tx(ctx, func(q *db.Queries) error {
+			if _, err := q.DeleteTopic(ctx, id); err != nil {
+				return fmt.Errorf("deleting topic %d: %w", id, err)
+			}
+
+			// Authors no other Topic uses go too (ADR on keeping Posts, decision 3).
+			if err := q.DeleteUnusedAuthors(ctx); err != nil {
+				return fmt.Errorf("deleting unused authors: %w", err)
+			}
+
+			return nil
+		})
+	})
+	if errors.Is(err, ErrRunGoing) {
+		return err
 	}
 
-	err := s.store.Tx(ctx, func(q *db.Queries) error {
-		if _, err := q.DeleteTopic(ctx, id); err != nil {
-			return fmt.Errorf("deleting topic %d: %w", id, err)
-		}
-
-		// Authors no other Topic uses go too (ADR on keeping Posts, decision 3).
-		if err := q.DeleteUnusedAuthors(ctx); err != nil {
-			return fmt.Errorf("deleting unused authors: %w", err)
-		}
-
-		return nil
-	})
 	if err != nil {
 		return fmt.Errorf("deleting the topic: %w", err)
 	}
