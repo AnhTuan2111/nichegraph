@@ -53,15 +53,45 @@ function WindowControls() {
   const [focused, setFocused] = useState(true)
 
   useEffect(() => {
-    void Window.IsMaximised().then(setMaximised)
+    // Queries and events come back on different channels, so a query's answer is kept only if no event came after it
+    // was asked, and none after unmounting (CodeRabbit on #32).
+    let maxEvents = 0
+    let focusEvents = 0
+    let live = true
+    const askMaximised = () => {
+      const asked = maxEvents
+      void Window.IsMaximised().then((m) => live && asked === maxEvents && setMaximised(m))
+    }
     const offs = [
-      Events.On(Events.Types.Common.WindowMaximise, () => setMaximised(true)),
-      Events.On(Events.Types.Common.WindowUnMaximise, () => setMaximised(false)),
-      Events.On(Events.Types.Common.WindowRestore, () => void Window.IsMaximised().then(setMaximised)),
-      Events.On(Events.Types.Common.WindowFocus, () => setFocused(true)),
-      Events.On(Events.Types.Common.WindowLostFocus, () => setFocused(false)),
+      Events.On(Events.Types.Common.WindowMaximise, () => {
+        maxEvents++
+        setMaximised(true)
+      }),
+      Events.On(Events.Types.Common.WindowUnMaximise, () => {
+        maxEvents++
+        setMaximised(false)
+      }),
+      Events.On(Events.Types.Common.WindowRestore, () => {
+        maxEvents++
+        askMaximised()
+      }),
+      Events.On(Events.Types.Common.WindowFocus, () => {
+        focusEvents++
+        setFocused(true)
+      }),
+      Events.On(Events.Types.Common.WindowLostFocus, () => {
+        focusEvents++
+        setFocused(false)
+      }),
     ]
-    return () => offs.forEach((off) => off())
+    // The window may have lost focus before the listeners were set.
+    askMaximised()
+    const askedFocus = focusEvents
+    void Window.IsFocused().then((f) => live && askedFocus === focusEvents && setFocused(f))
+    return () => {
+      live = false
+      offs.forEach((off) => off())
+    }
   }, [])
 
   return (
