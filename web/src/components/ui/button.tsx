@@ -16,7 +16,7 @@ const buttonVariants = cva(
       variant: {
         default:
           "bg-primary px-[18px] py-[9px] font-semibold text-primary-foreground shadow-offset " +
-          "hover:brightness-110 active:translate-x-px active:translate-y-px active:shadow-offset-sm",
+          "hover:brightness-110 motion-safe:active:translate-x-px motion-safe:active:translate-y-px active:shadow-offset-sm",
         outline:
           "border-[1.5px] border-foreground px-[18px] py-[9px] font-semibold text-foreground hover:bg-muted " +
           "motion-safe:active:scale-[0.97]",
