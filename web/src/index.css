@@ -108,6 +108,54 @@
   --shadow-offset-sm: 1.5px 1.5px 0 0 var(--secondary);
   --shadow-offset-primary: 2px 2px 0 0 var(--primary);
   --shadow-offset-card: 4px 4px 0 0 var(--primary);
+
+  /*
+   * Apple's spring with bounce 0 and a perceptual duration of 0.3 s (WWDC23 "Animate with springs": stiffness
+   * (2 pi / 0.3) squared, critical damping), sampled into a curve: still after 440 ms, most of the way there in 200 ms
+   * (#33).
+   */
+  --ease-spring: linear(0, 0.114, 0.321, 0.517, 0.671, 0.783, 0.86, 0.911, 0.945, 0.966, 0.979, 0.987, 0.992, 0.995,
+      0.997, 0.998, 1);
+
+  /* Menus grow from the button that opened them, the node panel slides in from the right (#33). */
+  --animate-pop-up: pop-up 440ms var(--ease-spring);
+  --animate-pop-down: pop-down 440ms var(--ease-spring);
+  --animate-slide-in: slide-in 440ms var(--ease-spring);
+
+  @keyframes pop-up {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.96);
+    }
+  }
+
+  @keyframes pop-down {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.96);
+    }
+  }
+
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      transform: translateX(8px);
+    }
+  }
+}
+
+/*
+ * A row that can be pressed (menu items, sidebar rows, chips) lights up the moment it is pressed, as Apple asks of
+ * every control ("Always include a press state", HIG Buttons), and fades back on release (#33).
+ */
+@utility press-row {
+  transition-property: background-color, color, border-color;
+  transition-duration: 150ms;
+
+  &:active:not(:disabled) {
+    background-color: color-mix(in oklab, var(--secondary) 30%, transparent);
+    transition-duration: 0ms;
+  }
 }
 
 @layer base {

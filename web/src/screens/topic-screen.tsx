@@ -158,7 +158,7 @@ function TopicScreen({
         )}
         {/* Only the loaded entity that matches the selection is shown, never the one before it (CodeRabbit on #17). */}
         {selected && entity && entity.id === entityRef && (
-          <div className="absolute top-3 right-5 bottom-24 z-10 flex">
+          <div className="absolute top-3 right-5 bottom-24 z-10 flex motion-safe:animate-slide-in">
             <EntityPanel
               key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}`}
               entity={entity}

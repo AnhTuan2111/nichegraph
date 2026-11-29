@@ -64,7 +64,7 @@ function ModelMenu({
       role="menu"
       tabIndex={-1}
       onKeyDown={onKeyDown}
-      className="absolute right-0 bottom-[calc(100%+8px)] z-20 flex w-[300px] flex-col gap-0.5 rounded-lg border bg-muted p-1.5"
+      className="absolute right-0 bottom-[calc(100%+8px)] z-20 flex w-[300px] origin-bottom-right flex-col gap-0.5 rounded-lg border bg-muted p-1.5 motion-safe:animate-pop-up"
     >
       {runtimes.map((r) => {
         const selected = r.id === current
@@ -78,7 +78,7 @@ function ModelMenu({
             disabled={!available}
             onClick={() => onPick(r.id)}
             className={cn(
-              "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-[9px] text-left",
+              "press-row flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-[9px] text-left",
               selected ? "bg-accent" : "hover:bg-accent",
               !available && "cursor-default hover:bg-transparent",
             )}
@@ -96,7 +96,7 @@ function ModelMenu({
         type="button"
         role="menuitem"
         onClick={onSettings}
-        className="w-full cursor-pointer rounded-md px-2.5 py-[9px] text-left text-sm font-medium hover:bg-accent"
+        className="press-row w-full cursor-pointer rounded-md px-2.5 py-[9px] text-left text-sm font-medium hover:bg-accent"
       >
         {t.modelSettings}
       </button>
@@ -184,7 +184,7 @@ function Composer({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 hover:bg-muted"
+        className="press-row flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 hover:bg-muted"
       >
         <RuntimeIcon id={runtime} size={18} />
         <span className="text-[13px] font-medium">{runtimeName(runtime)}</span>
