@@ -69,6 +69,7 @@ function ClaimRow({
   return (
     <button
       type="button"
+      aria-expanded={selected}
       onClick={onSelect}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-[11px] text-left",
