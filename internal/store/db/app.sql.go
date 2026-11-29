@@ -176,10 +176,13 @@ func (q *Queries) ListEntityClaims(ctx context.Context, entityID int64) ([]ListE
 
 const listEntityPosts = `-- name: ListEntityPosts :many
 SELECT p.reddit_id, p.parent_reddit_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
-FROM entity_posts ep
-JOIN posts p ON p.id = ep.post_id
+FROM posts p
 JOIN authors a ON a.id = p.author_id
-WHERE ep.entity_id = ?
+WHERE p.id IN (
+    SELECT ep.post_id FROM entity_posts ep WHERE ep.entity_id = ?1
+    UNION
+    SELECT cp.post_id FROM claim_posts cp JOIN claims c ON c.id = cp.claim_id WHERE c.entity_id = ?1
+)
 ORDER BY p.posted_at, p.id
 `
 
@@ -193,7 +196,8 @@ type ListEntityPostsRow struct {
 	IsAd           int64
 }
 
-// The Posts an Entity rests on, oldest first, with their Author's name.
+// The Posts an Entity rests on, its own and those of its Claims (a Claim may rest on a Post the Entity does not; #39),
+// oldest first, with their Author's name.
 func (q *Queries) ListEntityPosts(ctx context.Context, entityID int64) ([]ListEntityPostsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listEntityPosts, entityID)
 	if err != nil {
