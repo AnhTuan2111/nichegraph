@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,6 +17,10 @@ const systemPrompt = "You are the model NicheGraph calls. Answer only with JSON 
 
 // maxStderr caps how much of a CLI's error output goes into an error message.
 const maxStderr = 2000
+
+// retriesExhausted is the result subtype Claude Code gives when no answer matched the schema after its own retries
+// (Agent SDK, "Structured outputs": error_max_structured_output_retries).
+const retriesExhausted = "error_max_structured_output_retries"
 
 // ClaudeCode calls `claude -p` on the subscription logged in on the machine (issue #1, Runtime). The prompt goes in on
 // stdin and the answer comes back in the result's structured_output, checked by hand on 2026-11-29 with Claude Code
@@ -48,10 +53,7 @@ func (c ClaudeCode) Run(ctx context.Context, prompt string, schema []byte) ([]by
 		"--tools", "",
 	}
 
-	out, err := runCLI(ctx, c.Path, args, prompt, os.TempDir())
-	if err != nil {
-		return nil, err
-	}
+	out, runErr := runCLI(ctx, c.Path, args, prompt, os.TempDir())
 
 	var result struct {
 		IsError          bool            `json:"is_error"`
@@ -60,12 +62,22 @@ func (c ClaudeCode) Run(ctx context.Context, prompt string, schema []byte) ([]by
 		StructuredOutput json.RawMessage `json:"structured_output"`
 	}
 
+	// claude may exit non-zero after printing an error result, so the result is read before the exit status.
 	if err := json.Unmarshal(out, &result); err != nil {
+		if runErr != nil {
+			return nil, runErr
+		}
+
 		return nil, fmt.Errorf("%w: claude printed no JSON result: %w", ErrInvalidAnswer, err)
 	}
 
-	if result.IsError {
-		return nil, fmt.Errorf("claude answered with an error (%s): %s", result.Subtype, result.Result)
+	if result.IsError || runErr != nil {
+		err := fmt.Errorf("claude answered with an error (%s): %s", result.Subtype, result.Result)
+		if result.Subtype == retriesExhausted {
+			return nil, fmt.Errorf("%w: %w", ErrInvalidAnswer, err)
+		}
+
+		return nil, errors.Join(err, runErr)
 	}
 
 	if len(result.StructuredOutput) == 0 || string(result.StructuredOutput) == "null" {
@@ -130,8 +142,19 @@ func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, e
 	return bytes.TrimSpace(answer), nil
 }
 
-// runCLI runs an agent CLI with the prompt on stdin, in dir, and returns what it printed on stdout.
+// runCLI runs an agent CLI with the prompt on stdin, in dir, and returns what it printed on stdout, also when it fails.
 func runCLI(ctx context.Context, path string, args []string, prompt, dir string) ([]byte, error) {
+	// exec resolves a relative path with a separator against cmd.Dir (os/exec, Cmd.Path), so ./bin/codex is made
+	// absolute first; a bare name such as codex is still looked up in PATH.
+	if strings.ContainsAny(path, `/\`) && !filepath.IsAbs(path) {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return nil, fmt.Errorf("resolving %s: %w", path, err)
+		}
+
+		path = abs
+	}
+
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The executable is the Runtime the person chose.
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
@@ -147,7 +170,7 @@ func runCLI(ctx context.Context, path string, args []string, prompt, dir string)
 			msg = msg[len(msg)-maxStderr:]
 		}
 
-		return nil, fmt.Errorf("running %s: %w: %s", filepath.Base(path), err, msg)
+		return stdout.Bytes(), fmt.Errorf("running %s: %w: %s", filepath.Base(path), err, msg)
 	}
 
 	return stdout.Bytes(), nil

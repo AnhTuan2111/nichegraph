@@ -143,6 +143,10 @@ func fakeCLI(mode string) int {
 			`\"queries\":[\"Tam Dao\"]}","structured_output":{"subreddits":["VietNam"],"queries":["Tam Dao"]}}`)
 	case "claude-error":
 		fmt.Print(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}`)
+	case "claude-retries":
+		fmt.Print(`{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"result":""}`)
+
+		return 1
 	case "codex":
 		args := os.Args[1:]
 		out := args[slices.Index(args, "--output-last-message")+1]
@@ -213,6 +217,27 @@ func TestClaudeCodeReportsItsError(t *testing.T) { //nolint:paralleltest // t.Se
 
 	_, err := Plan(t.Context(), ClaudeCode{Path: os.Args[0]}, "q")
 	require.ErrorContains(t, err, "limit reached")
+}
+
+// When Claude Code gives up on matching the schema, the answer is invalid, not a failure to run.
+func TestClaudeCodeOutOfRetriesIsInvalid(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in parallel.
+	useFakeCLI(t, "claude-retries")
+
+	_, err := Plan(t.Context(), ClaudeCode{Path: os.Args[0]}, "q")
+	require.ErrorIs(t, err, ErrInvalidAnswer)
+	require.ErrorContains(t, err, "error_max_structured_output_retries")
+}
+
+// A relative executable path is found from the program's folder, not from the folder the CLI runs in.
+func TestRelativeExecutablePathIsResolvedFirst(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in parallel.
+	useFakeCLI(t, "codex")
+
+	t.Chdir(filepath.Dir(os.Args[0]))
+
+	rel := "." + string(filepath.Separator) + filepath.Base(os.Args[0])
+
+	_, err := Plan(t.Context(), Codex{Path: rel}, "q")
+	require.NoError(t, err)
 }
 
 // Codex gets the schema as a file and writes its answer to another, in a folder of its own.
