@@ -1,9 +1,9 @@
 import { X } from "@phosphor-icons/react"
-import { useState } from "react"
+import { Fragment, useState } from "react"
 
 import { NodeIcon } from "@/components/node-icon"
 import type { NodeStyle } from "@/graph/node-icons"
-import { openLink, type EntityDetail, type Post } from "@/data/api"
+import { openLink, type Claim, type EntityDetail, type Post } from "@/data/api"
 import { dayMonth, fullDate, useStrings } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -69,6 +69,7 @@ function ClaimRow({
   return (
     <button
       type="button"
+      aria-expanded={selected}
       onClick={onSelect}
       className={cn(
         "flex w-full cursor-pointer items-center gap-2.5 rounded-md px-3 py-[11px] text-left",
@@ -134,9 +135,8 @@ function EntityPanel({
   const posts = entity.posts ?? []
   const [selectedClaim, setSelectedClaim] = useState<number | null>(claimId ?? claims[0]?.id ?? null)
 
-  const claim = claims.find((c) => c.id === selectedClaim)
   const byID = new Map(posts.map((p) => [p.id, p]))
-  const shown = claim ? (claim.postIds ?? []).map((id) => byID.get(id)).filter((p) => p !== undefined) : posts
+  const postsOf = (c: Claim) => (c.postIds ?? []).map((id) => byID.get(id)).filter((p) => p !== undefined)
 
   return (
     <aside className="flex max-h-full w-[380px] flex-col gap-5 overflow-y-auto rounded-lg border bg-card px-6 pt-[22px] pb-6 [&>*]:shrink-0">
@@ -164,28 +164,46 @@ function EntityPanel({
         <Stat value={entity.newest ? dayMonth(entity.newest) : "-"} label={t.newestPost} />
       </div>
 
+      {/* Figma "Entity panel", Sources=Under claim (frame 04b): the selected Claim's Posts open right under it, behind a
+          2px primary line and their count, so clicking a Claim shows its sources where the eye is; clicking it again
+          closes them. As bl00d.money lists each record's sources under it (#41). */}
       {claims.length > 0 && (
         <div className="flex flex-col gap-0.5">
           <span className="text-xs font-medium text-muted-foreground">{t.claims}</span>
-          {claims.map((c) => (
-            <ClaimRow
-              key={c.id}
-              text={c.text}
-              count={t.people(c.authors)}
-              ad={c.ad}
-              selected={c.id === selectedClaim}
-              onSelect={() => setSelectedClaim(c.id)}
-            />
-          ))}
+          {claims.map((c) => {
+            const open = c.id === selectedClaim
+            const sources = open ? postsOf(c) : []
+            return (
+              <Fragment key={c.id}>
+                <ClaimRow
+                  text={c.text}
+                  count={t.people(c.authors)}
+                  ad={c.ad}
+                  selected={open}
+                  onSelect={() => setSelectedClaim(open ? null : c.id)}
+                />
+                {open && (
+                  <div className="flex flex-col gap-2 border-l-2 border-primary pt-2 pb-2.5 pl-3 motion-safe:animate-slide-in">
+                    <span className="text-xs font-medium text-muted-foreground">{t.postCount(sources.length)}</span>
+                    {sources.map((p) => (
+                      <PostCard key={p.id} post={p} parent={p.parentId ? byID.get(p.parentId) : undefined} />
+                    ))}
+                  </div>
+                )}
+              </Fragment>
+            )
+          })}
         </div>
       )}
 
-      <div className="flex flex-col gap-2.5">
-        {claim && <span className="text-xs font-medium text-muted-foreground">{t.postsAbout(claim.text)}</span>}
-        {shown.map((p) => (
-          <PostCard key={p.id} post={p} parent={p.parentId ? byID.get(p.parentId) : undefined} />
-        ))}
-      </div>
+      {/* An Entity with no Claims still shows the Posts it rests on. */}
+      {claims.length === 0 && posts.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          {posts.map((p) => (
+            <PostCard key={p.id} post={p} parent={p.parentId ? byID.get(p.parentId) : undefined} />
+          ))}
+        </div>
+      )}
     </aside>
   )
 }

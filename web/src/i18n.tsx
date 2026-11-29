@@ -45,7 +45,7 @@ const vi = {
   claims: "Ý kiến",
   // An Entity type's name: the Vietnamese one, or the Figma variant's English name for a type that has none.
   typeLabel: (key: string, name: string) => viTypeLabels[key] ?? name,
-  postsAbout: (claim: string) => `Bài viết về “${claim}”`,
+  postCount: (n: number) => `${n} bài viết`,
   openPost: "Mở bài gốc",
   replyTo: (who: string, to: string) => `u/${who} trả lời u/${to}`,
   ad: "Quảng cáo",
@@ -136,7 +136,7 @@ const en: Strings = {
   newestPost: "newest post",
   claims: "Claims",
   typeLabel: (_key, name) => name,
-  postsAbout: (claim) => `Posts about “${claim}”`,
+  postCount: (n) => (n === 1 ? "1 post" : `${n} posts`),
   openPost: "Open post",
   replyTo: (who, to) => `u/${who} replying to u/${to}`,
   ad: "Advertising",

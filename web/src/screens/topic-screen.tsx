@@ -164,7 +164,9 @@ function TopicScreen({
         {selected && entity && entity.id === entityRef && (
           <div className="absolute top-10 right-5 bottom-24 z-10 flex motion-safe:animate-slide-in">
             <EntityPanel
-              key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}`}
+              // The panel opens its first Claim when it mounts, so it mounts again once the Entity's first Claims arrive
+              // during a Run (CodeRabbit on #42).
+              key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}:${(entity.claims ?? []).length > 0}`}
               entity={entity}
               claimId={selected.kind === "claim" ? selected.ref : undefined}
               typeLabel={t.typeLabel(entity.type, entity.typeName)}
