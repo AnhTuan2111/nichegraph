@@ -14,3 +14,12 @@ WHERE id = ? AND status = 'running';
 SELECT * FROM runs
 WHERE topic_id = ?
 ORDER BY started_at DESC, id DESC;
+
+-- name: GetRun :one
+SELECT * FROM runs
+WHERE id = ?;
+
+-- name: DeleteRun :execrows
+-- Undoes a Run: everything it added goes with it, through ON DELETE CASCADE on each run_id (issue #5).
+DELETE FROM runs
+WHERE id = ? AND status <> 'running';

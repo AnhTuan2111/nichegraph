@@ -12,7 +12,7 @@ import (
 const createTopic = `-- name: CreateTopic :one
 INSERT INTO topics (title, created_at)
 VALUES (?, ?)
-RETURNING id, title, created_at
+RETURNING id, title, created_at, posts_checked_at
 `
 
 type CreateTopicParams struct {
@@ -23,7 +23,12 @@ type CreateTopicParams struct {
 func (q *Queries) CreateTopic(ctx context.Context, arg CreateTopicParams) (Topic, error) {
 	row := q.db.QueryRowContext(ctx, createTopic, arg.Title, arg.CreatedAt)
 	var i Topic
-	err := row.Scan(&i.ID, &i.Title, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.PostsCheckedAt,
+	)
 	return i, err
 }
 
@@ -41,19 +46,24 @@ func (q *Queries) DeleteTopic(ctx context.Context, id int64) (int64, error) {
 }
 
 const getTopic = `-- name: GetTopic :one
-SELECT id, title, created_at FROM topics
+SELECT id, title, created_at, posts_checked_at FROM topics
 WHERE id = ?
 `
 
 func (q *Queries) GetTopic(ctx context.Context, id int64) (Topic, error) {
 	row := q.db.QueryRowContext(ctx, getTopic, id)
 	var i Topic
-	err := row.Scan(&i.ID, &i.Title, &i.CreatedAt)
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.CreatedAt,
+		&i.PostsCheckedAt,
+	)
 	return i, err
 }
 
 const listTopics = `-- name: ListTopics :many
-SELECT id, title, created_at FROM topics
+SELECT id, title, created_at, posts_checked_at FROM topics
 ORDER BY created_at DESC, id DESC
 `
 
@@ -67,7 +77,12 @@ func (q *Queries) ListTopics(ctx context.Context) ([]Topic, error) {
 	items := []Topic{}
 	for rows.Next() {
 		var i Topic
-		if err := rows.Scan(&i.ID, &i.Title, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.CreatedAt,
+			&i.PostsCheckedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
