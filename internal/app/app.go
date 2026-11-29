@@ -379,19 +379,33 @@ func entityNode(id int64) string { return fmt.Sprintf("e%d", id) }
 
 // Graph returns a Topic's graph: its Entities and Relationships, and its Claims hung on their Entity (screen 04).
 func (s *Service) Graph(ctx context.Context, topicID int64) (Graph, error) {
-	entities, err := s.store.GraphNodes(ctx, topicID)
-	if err != nil {
-		return Graph{}, fmt.Errorf("reading the graph's entities: %w", err)
-	}
+	var (
+		entities []db.GraphNodesRow
+		claims   []db.GraphClaimsRow
+		links    []db.Relationship
+	)
 
-	claims, err := s.store.GraphClaims(ctx, topicID)
-	if err != nil {
-		return Graph{}, fmt.Errorf("reading the graph's claims: %w", err)
-	}
+	// One transaction, so a Run storing a batch in between cannot give a Claim whose Entity is missing (CodeRabbit on
+	// #17).
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		var err error
 
-	links, err := s.store.ListRelationships(ctx, topicID)
+		if entities, err = q.GraphNodes(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's entities: %w", err)
+		}
+
+		if claims, err = q.GraphClaims(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's claims: %w", err)
+		}
+
+		if links, err = q.ListRelationships(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's links: %w", err)
+		}
+
+		return nil
+	})
 	if err != nil {
-		return Graph{}, fmt.Errorf("reading the graph's links: %w", err)
+		return Graph{}, err
 	}
 
 	g := Graph{Nodes: make([]Node, 0, len(entities)+len(claims)), Links: make([]Link, 0, len(links)+len(claims))}

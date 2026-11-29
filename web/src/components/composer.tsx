@@ -1,7 +1,8 @@
 import { CaretDown, TerminalWindow } from "@phosphor-icons/react"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react"
 
 import { AppIcon } from "@/components/app-icon"
+import { useMenu } from "@/components/use-menu"
 import { Button } from "@/components/ui/button"
 import type { Setup } from "@/data/api"
 import { useStrings } from "@/i18n"
@@ -17,11 +18,15 @@ export type RuntimeID = (typeof runtimes)[number]["id"]
 export const runtimeName = (id: string) => runtimes.find((r) => r.id === id)?.name ?? id
 
 function ModelMenu({
+  menuRef,
+  onKeyDown,
   current,
   setup,
   onPick,
   onSettings,
 }: {
+  menuRef: RefObject<HTMLDivElement | null>
+  onKeyDown: (e: ReactKeyboardEvent) => void
   current: string
   setup: Setup | null
   onPick: (id: RuntimeID) => void
@@ -38,7 +43,10 @@ function ModelMenu({
   // the row at 45% when unavailable; a divider, then "Cài đặt model".
   return (
     <div
+      ref={menuRef}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       className="absolute right-0 bottom-[calc(100%+8px)] z-20 flex w-[300px] flex-col gap-0.5 rounded-lg border bg-muted p-1.5"
     >
       {runtimes.map((r) => {
@@ -95,44 +103,38 @@ function Composer({
   runtime: string
   setup: Setup | null
   disabled?: boolean
-  onSubmit: (question: string) => void
+  /** Sends the question and resolves to whether it was accepted; the draft is kept when it was not. */
+  onSubmit: (question: string) => Promise<boolean>
   onRuntime: (id: RuntimeID) => void
   onSettings: () => void
   className?: string
 }) {
   const t = useStrings()
   const [question, setQuestion] = useState("")
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLFormElement>(null)
+  const { open, setOpen, root, button, menu, onMenuKeyDown } = useMenu<HTMLFormElement>()
+  const [sending, setSending] = useState(false)
 
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
-    document.addEventListener("mousedown", close)
-    document.addEventListener("keydown", escape)
-    return () => {
-      document.removeEventListener("mousedown", close)
-      document.removeEventListener("keydown", escape)
-    }
-  }, [open])
-
+  // The draft is cleared only once the question was accepted, and only if it was not edited meanwhile (CodeRabbit on
+  // #17).
   const submit = (e: FormEvent) => {
     e.preventDefault()
     const q = question.trim()
-    if (!q || disabled) return
-    onSubmit(q)
-    setQuestion("")
+    if (!q || disabled || sending) return
+    setSending(true)
+    void onSubmit(q).then((ok) => {
+      setSending(false)
+      if (ok) setQuestion((current) => (current.trim() === q ? "" : current))
+    })
   }
 
   return (
     <form
-      ref={ref}
+      ref={root}
       onSubmit={submit}
       className={cn(
         "relative flex h-14 w-full max-w-[720px] items-center gap-3 rounded-md border bg-card pr-1.5 pl-4",
+        // The question field shows keyboard focus on the whole composer, which Figma draws as one field.
+        "has-[input:focus-visible]:border-ring",
         className,
       )}
     >
@@ -145,6 +147,8 @@ function Composer({
       />
       {open && (
         <ModelMenu
+          menuRef={menu}
+          onKeyDown={onMenuKeyDown}
           current={runtime}
           setup={setup}
           onPick={(id) => {
@@ -158,6 +162,7 @@ function Composer({
         />
       )}
       <button
+        ref={button}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -168,7 +173,7 @@ function Composer({
         <span className="text-[13px] font-medium">{runtimeName(runtime)}</span>
         <CaretDown weight="fill" size={14} className="text-muted-foreground" aria-hidden="true" />
       </button>
-      <Button type="submit" disabled={disabled || !question.trim()}>
+      <Button type="submit" disabled={disabled || sending || !question.trim()}>
         {t.search}
       </Button>
     </form>

@@ -47,23 +47,33 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
 
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
 
-  const startTopic = (question: string) => {
+  const startTopic = (question: string): Promise<boolean> => {
     setError("")
-    api
+    return api
       .startTopic(question)
       .then((topic) => {
         refreshTopics()
         setView({ kind: "topic", id: topic.id })
+        return true
       })
-      .catch(fail)
+      .catch((e: unknown) => {
+        fail(e)
+        return false
+      })
   }
 
-  const ask = (topicID: number, question: string) => {
+  const ask = (topicID: number, question: string): Promise<boolean> => {
     setError("")
-    api
+    return api
       .ask(topicID, question)
-      .then(() => setVersion((v) => v + 1))
-      .catch(fail)
+      .then(() => {
+        setVersion((v) => v + 1)
+        return true
+      })
+      .catch((e: unknown) => {
+        fail(e)
+        return false
+      })
   }
 
   const chooseRuntime = (id: RuntimeID) => {
@@ -142,9 +152,11 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
               onCheck={checkAgain}
             />
             {view.kind === "first-run" ? (
+              // The button starts the Runtime the settings hold, so it is on only when that one is installed; "Dùng
+              // Codex" in its block changes which one (CodeRabbit on #17).
               <Button
                 className="w-fit"
-                disabled={!(setup?.claudeCode.found || setup?.codex.found)}
+                disabled={!(settings.runtime === "codex" ? setup?.codex.found : setup?.claudeCode.found)}
                 onClick={() => setView({ kind: "new" })}
               >
                 {t.startWith(runtimeName(settings.runtime))}
@@ -195,11 +207,18 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
 }
 
 function App() {
-  const [language, setLanguage] = useState<Language>("vi")
+  // The saved language is read before anything is shown, so a choice made on screen is never overwritten by the first
+  // read (CodeRabbit on #17).
+  const [language, setLanguage] = useState<Language | null>(null)
 
   useEffect(() => {
-    void api.settings().then((s) => setLanguage(s.language === "en" ? "en" : "vi"))
+    void api
+      .settings()
+      .then((s) => setLanguage(s.language === "en" ? "en" : "vi"))
+      .catch(() => setLanguage("vi"))
   }, [])
+
+  if (!language) return null
 
   return (
     <StringsProvider language={language}>

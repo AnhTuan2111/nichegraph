@@ -142,6 +142,9 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
   const pendingFit = useRef(false)
   // The claims that carry a label; read again when a claim's object is made after the selection changed.
   const labelled = useRef<Set<string>>(new Set())
+  // The selection as last styled: an object made after it (a claim of a newly expanded entity) starts ringed or dimmed
+  // as the rest (CodeRabbit on #17).
+  const styled = useRef<{ ringed: Set<string>; focus: Set<string> | null }>({ ringed: new Set(), focus: null })
   const state = useRef({ selected, hiddenTypes, onSelect, adLabel })
   useLayoutEffect(() => {
     state.current = { ...state.current, selected, hiddenTypes, onSelect, adLabel }
@@ -280,6 +283,10 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       )
       if (selected) topClaims.add(selected)
       labelled.current = topClaims
+      styled.current = {
+        ringed: new Set([selected, focusEntity].filter((id): id is string => Boolean(id))),
+        focus: focusEntity ? focus : null,
+      }
 
       for (const n of nodes) {
         if (!n.__icon) continue
@@ -362,7 +369,9 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       group.add(icon)
       const ring = new THREE.Sprite(new THREE.SpriteMaterial({ map: ringTexture(), transparent: true, depthWrite: false }))
       ring.scale.set(size * 1.45, size * 1.45, 1)
-      ring.visible = false
+      ring.visible = styled.current.ringed.has(n.id)
+      n.__dim = styled.current.focus ? !styled.current.focus.has(n.id) : false
+      icon.material.opacity = n.__dim ? 0.2 : 1
       group.add(ring)
       const isClaim = n.kind === "claim"
       const text = isClaim ? `${n.name} · ${n.ad ? state.current.adLabel : n.authors}` : n.name

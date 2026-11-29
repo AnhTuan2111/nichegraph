@@ -25,7 +25,7 @@ function TopicScreen({
   progress: Map<number, Progress>
   runtime: string
   setup: api.Setup | null
-  onAsk: (question: string) => void
+  onAsk: (question: string) => Promise<boolean>
   onRuntime: (id: RuntimeID) => void
   onSettings: () => void
 }) {
@@ -47,19 +47,21 @@ function TopicScreen({
     }
   }, [topicID, version])
 
+  // The entity the selection belongs to: the selected entity, or the entity of the selected claim.
+  const entityRef = !selected
+    ? undefined
+    : selected.kind === "entity"
+      ? selected.ref
+      : graph.nodes?.find((n) => n.id === graph.links?.find((l) => l.source === selected.id)?.target)?.ref
+
   useEffect(() => {
-    if (!selected) return
-    const entityRef =
-      selected.kind === "entity"
-        ? selected.ref
-        : graph.nodes?.find((n) => n.id === graph.links?.find((l) => l.source === selected.id)?.target)?.ref
     if (entityRef === undefined) return
     let live = true
     void api.entity(entityRef).then((e) => live && setEntity(e))
     return () => {
       live = false
     }
-  }, [selected, graph])
+  }, [entityRef, version])
 
   const types = useMemo(() => {
     const counts = new Map<string, { icon: string; count: number }>()
@@ -155,11 +157,13 @@ function TopicScreen({
             onSelect={setSelected}
           />
         )}
-        {selected && entity && (
+        {/* Only the loaded entity that matches the selection is shown, never the one before it (CodeRabbit on #17). */}
+        {selected && entity && entity.id === entityRef && (
           <div className="absolute top-3 right-5 bottom-24 z-10 flex">
             <EntityPanel
-              key={entity.id}
+              key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}`}
               entity={entity}
+              claimId={selected.kind === "claim" ? selected.ref : undefined}
               typeLabel={entity.type}
               onClose={() => setSelected(null)}
             />

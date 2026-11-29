@@ -120,17 +120,20 @@ function PostCard({ post, parent }: { post: Post; parent?: Post }) {
 // Figma "Entity panel" (26:2691): 380px, card, 1px border, radius 8, padding 22 24 24, gap 20.
 function EntityPanel({
   entity,
+  claimId,
   typeLabel,
   onClose,
 }: {
   entity: EntityDetail
+  /** The claim selected on the graph, which the panel opens on; the panel can still select another. */
+  claimId?: number
   typeLabel: string
   onClose: () => void
 }) {
   const t = useStrings()
   const claims = entity.claims ?? []
   const posts = entity.posts ?? []
-  const [selectedClaim, setSelectedClaim] = useState<number | null>(claims[0]?.id ?? null)
+  const [selectedClaim, setSelectedClaim] = useState<number | null>(claimId ?? claims[0]?.id ?? null)
 
   const claim = claims.find((c) => c.id === selectedClaim)
   const byID = new Map(posts.map((p) => [p.id, p]))

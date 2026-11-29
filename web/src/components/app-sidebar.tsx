@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react"
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react"
 
 import { Logo } from "@/components/logo"
+import { useMenu } from "@/components/use-menu"
 import { Button } from "@/components/ui/button"
 import type { Topic } from "@/data/api"
 import { useStrings } from "@/i18n"
@@ -28,7 +29,17 @@ function NavItem({ label, active, onClick }: { label: string; active: boolean; o
   )
 }
 
-function UserMenu({ onSettings, onHelp }: { onSettings: () => void; onHelp: () => void }) {
+function UserMenu({
+  menuRef,
+  onKeyDown,
+  onSettings,
+  onHelp,
+}: {
+  menuRef: RefObject<HTMLDivElement | null>
+  onKeyDown: (e: ReactKeyboardEvent) => void
+  onSettings: () => void
+  onHelp: () => void
+}) {
   const t = useStrings()
 
   // Figma "User menu" (26:2464): muted, 1px border, radius 8, padding 6, gap 2; items Medium 14, padding 9 10.
@@ -36,7 +47,10 @@ function UserMenu({ onSettings, onHelp }: { onSettings: () => void; onHelp: () =
 
   return (
     <div
+      ref={menuRef}
       role="menu"
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
       className="absolute right-0 bottom-[calc(100%+8px)] left-0 flex flex-col gap-0.5 rounded-lg border bg-muted p-1.5"
     >
       <button type="button" role="menuitem" className={cn(item, "hover:bg-accent")} onClick={onSettings}>
@@ -55,29 +69,16 @@ function UserRow({ name, runtime, onSettings, onHelp }: {
   onSettings: () => void
   onHelp: () => void
 }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false)
-    }
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false)
-    document.addEventListener("mousedown", close)
-    document.addEventListener("keydown", escape)
-    return () => {
-      document.removeEventListener("mousedown", close)
-      document.removeEventListener("keydown", escape)
-    }
-  }, [open])
+  const { open, setOpen, root, button, menu, onMenuKeyDown } = useMenu<HTMLDivElement>()
 
   // Figma "User row" (26:2463): muted, radius 6, padding 8, gap 10; a 32px secondary avatar with a Bold initial, the
   // name SemiBold 14 and the Runtime Regular 12 in muted-foreground.
   return (
-    <div ref={ref} className="relative">
+    <div ref={root} className="relative">
       {open && (
         <UserMenu
+          menuRef={menu}
+          onKeyDown={onMenuKeyDown}
           onSettings={() => {
             setOpen(false)
             onSettings()
@@ -89,6 +90,7 @@ function UserRow({ name, runtime, onSettings, onHelp }: {
         />
       )}
       <button
+        ref={button}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
