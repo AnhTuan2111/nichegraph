@@ -4,6 +4,7 @@ import { AppSidebar } from "@/components/app-sidebar"
 import { Composer, runtimeName, runtimeReady, type RuntimeID } from "@/components/composer"
 import { advance, emptyProgress, type Progress } from "@/components/runs-menu"
 import { Button } from "@/components/ui/button"
+import { WindowControls } from "@/components/window-controls"
 import * as api from "@/data/api"
 import { StringsProvider, useStrings, type Language } from "@/i18n"
 import { ModelSetup } from "@/screens/model-setup"
@@ -93,6 +94,7 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
 
   return (
     <div className="flex h-full">
+      <WindowControls />
       <AppSidebar
         topics={topics}
         activeTopic={view.kind === "topic" ? view.id : null}
