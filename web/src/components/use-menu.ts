@@ -19,22 +19,25 @@ export function useMenu<T extends HTMLElement>() {
     const outside = (e: MouseEvent) => {
       if (!root.current?.contains(e.target as Node)) setOpen(false)
     }
+    // Escape closes the menu wherever focus is, the composer's text box included, and gives focus back to the button.
+    const escape = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== "Escape") return
+      e.preventDefault()
+      setOpen(false)
+      button.current?.focus()
+    }
     document.addEventListener("mousedown", outside)
-    return () => document.removeEventListener("mousedown", outside)
+    document.addEventListener("keydown", escape)
+    return () => {
+      document.removeEventListener("mousedown", outside)
+      document.removeEventListener("keydown", escape)
+    }
   }, [open])
-
-  const close = () => {
-    setOpen(false)
-    button.current?.focus()
-  }
 
   const onMenuKeyDown = (e: KeyboardEvent) => {
     const list = items()
     const at = list.indexOf(document.activeElement as HTMLButtonElement)
-    if (e.key === "Escape") {
-      e.preventDefault()
-      close()
-    } else if (e.key === "ArrowDown") {
+    if (e.key === "ArrowDown") {
       e.preventDefault()
       list[(at + 1) % list.length]?.focus()
     } else if (e.key === "ArrowUp") {
