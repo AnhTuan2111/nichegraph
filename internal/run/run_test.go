@@ -83,7 +83,7 @@ func (f *fakeRuntime) Run(_ context.Context, prompt string, schema []byte) ([]by
 	posts := parsePosts(prompt[start:])
 
 	if f.extract == nil {
-		return []byte(`{"types":[],"entities":[],"relationships":[],"claims":[]}`), nil
+		return []byte(`{"entities":[],"relationships":[],"claims":[]}`), nil
 	}
 
 	return json.Marshal(f.extract(posts))
@@ -151,7 +151,6 @@ func homestayGraph(posts []runtime.PostInput) map[string]any {
 	}
 
 	return map[string]any{
-		"types": []map[string]string{{"name": "homestay", "icon": "house"}, {"name": "place", "icon": "map-pin"}},
 		"entities": []map[string]any{
 			{"name": "Mây Homestay", "type": "homestay", "description": "A homestay", "post_ids": ids},
 			{"name": "Tam Đảo", "type": "place", "description": "A hill town", "post_ids": ids[:1]},
@@ -198,7 +197,7 @@ func TestRunBuildsTheGraph(t *testing.T) {
 	entities, err := f.store.ListEntities(t.Context(), f.topicID)
 	require.NoError(t, err)
 	require.Len(t, entities, 2, "the entity naming a post outside the batch is dropped")
-	assert.Equal(t, "house", entities[0].Icon)
+	assert.Equal(t, "homestay", entities[0].Type)
 	assert.Equal(t, runID, entities[0].RunID)
 
 	relationships, err := f.store.ListRelationships(t.Context(), f.topicID)
@@ -250,13 +249,13 @@ func TestSecondRunSkipsKnownPostsAndMergesEntities(t *testing.T) {
 	require.Len(t, entities, 2)
 	assert.Equal(t, first, entities[0].RunID, "a merged entity keeps the run that added it")
 
-	// A later batch that uses a known type without listing it still gives the type's icon.
+	// A type the model writes in another form is normalised, and one not in internal/nodetype becomes "other".
 	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_d", "author4", "Sapa")}
 	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
 		return map[string]any{
-			"types": []any{},
 			"entities": []map[string]any{
-				{"name": "Sapa", "type": "place", "description": "", "post_ids": []string{posts[0].ID}},
+				{"name": "Sapa", "type": "Place", "description": "", "post_ids": []string{posts[0].ID}},
+				{"name": "Bến xe Mỹ Đình", "type": "bus station", "description": "", "post_ids": []string{posts[0].ID}},
 			},
 			"relationships": []any{}, "claims": []any{},
 		}
@@ -267,8 +266,9 @@ func TestSecondRunSkipsKnownPostsAndMergesEntities(t *testing.T) {
 
 	entities, err = f.store.ListEntities(t.Context(), f.topicID)
 	require.NoError(t, err)
-	require.Len(t, entities, 3)
-	assert.Equal(t, "map-pin", entities[2].Icon)
+	require.Len(t, entities, 4)
+	assert.Equal(t, "place", entities[2].Type)
+	assert.Equal(t, "other", entities[3].Type)
 
 	claims, err := f.store.ListClaims(t.Context(), f.topicID)
 	require.NoError(t, err)
@@ -372,7 +372,6 @@ func TestCheckDeletesPostsGoneFromReddit(t *testing.T) {
 	}
 	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
 		return map[string]any{
-			"types": []any{},
 			"entities": []map[string]any{
 				{"name": "Mây Homestay", "type": "homestay", "description": "", "post_ids": []string{"t3_a", "t3_c"}},
 				{"name": "Tam Đảo", "type": "place", "description": "", "post_ids": []string{"t3_a"}},
@@ -558,7 +557,7 @@ func TestLongThreadIsStoredWhole(t *testing.T) {
 			return map[string]any{"oops": true} // the last part's answer is invalid
 		}
 
-		return map[string]any{"types": []any{}, "entities": []map[string]any{
+		return map[string]any{"entities": []map[string]any{
 			{"name": "Tam Đảo", "type": "place", "description": "", "post_ids": []string{"t3_a"}},
 		}, "relationships": []any{}, "claims": []any{}}
 	}
@@ -582,7 +581,7 @@ func TestEntityKeptByALaterClaim(t *testing.T) {
 	f := newFixture(t)
 	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_a", "author1", "Tam Đảo")}
 	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
-		return map[string]any{"types": []any{}, "entities": []map[string]any{
+		return map[string]any{"entities": []map[string]any{
 			{"name": "Tam Đảo", "type": "place", "description": "", "post_ids": []string{"t3_a"}},
 		}, "relationships": []any{}, "claims": []any{}}
 	}
@@ -592,7 +591,7 @@ func TestEntityKeptByALaterClaim(t *testing.T) {
 
 	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_b", "author2", "Tam Đảo lạnh")}
 	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
-		return map[string]any{"types": []any{}, "entities": []any{}, "relationships": []any{}, "claims": []map[string]any{
+		return map[string]any{"entities": []any{}, "relationships": []any{}, "claims": []map[string]any{
 			{"entity": "Tam Đảo", "text": "lạnh", "post_ids": []string{"t3_b"}},
 		}}
 	}

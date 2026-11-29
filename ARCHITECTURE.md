@@ -24,7 +24,8 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   through `web/src/data/api.ts`, over the TypeScript bindings `wails3 generate bindings` writes into
   `web/src/bindings` (committed). Screens: the first start, a new Topic, a Topic with its graph, node panel and Runs
   menu, and Settings, in Vietnamese or English. The graph is 3d-force-graph drawn as the approved draft: a type's
-  Phosphor icon in an `--icon-*` colour with a black outline and a hard shadow, the selection ringed, the rest
+  Phosphor icon in an `--icon-*` colour with a black outline and a hard shadow, as `internal/nodetype` gives them,
+  each type named in the interface's language (`web/src/graph/type-labels.ts`), the selection ringed, the rest
   dimmed. Claims are left out of the graph's data except around the selected Entity, or all of them when the "Ý kiến"
   chip is on, as 3d-force-graph's expandable-nodes example prunes collapsed nodes; six of them are labelled. A collide
   force and a weak pull to the centre keep nodes apart and unlinked ones near, and the first view frames the linked
@@ -49,13 +50,17 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   --output-schema`, read-only sandbox, in a temporary folder). `Plan` and `Extract` fill the prompts in
   `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 5 subreddits, not the very large
   ones, and at most 10 short keywords, most important first.
+- `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (192), each with its Phosphor icon,
+  `--icon-*` colour and shadow colour, in `types.json`. The extract prompt lists the keys and the model picks one;
+  the window gets each node's look from it.
 - `internal/run`: drives a Run. It reads the Topic's Posts again by id when the last check is over 48 hours old and
   deletes those gone from Reddit with what rests on them alone; asks the model for a plan; searches keyword by keyword,
   each in every subreddit, one request at a time, at most 20 searches, stopping after 10 in a row that found no new
   Post; skips a failed search and fails the Run only when every search failed; reads the comment trees of at most 100
   new Posts; flags advertising by a phone number or words such as "inbox", "zalo"; sends threads to the model in
   batches of about 2,400 tokens (characters divided by 3); and stores each batch's Posts with the graph taken from
-  them in one transaction, merging an Entity of the same normalised name and type and dropping any item that names a
+  them in one transaction, merging an Entity of the same normalised name and type, storing a type that is not in
+  `internal/nodetype` as "other", and dropping any item that names a
   Post outside its batch or an unknown Entity. Progress goes to an in-process `Hub`, which drops events for a reader
   that falls behind.
 
@@ -69,7 +74,7 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 | `searches` | each search of a Run: subreddit, keyword, Posts found, new Posts, error |
 | `authors` | Reddit user names, shared by every Topic |
 | `posts` | a Topic's posts and comments: Reddit id, parent, Author, text, link, date, advertising flag |
-| `entities` | name, normalised name, type, icon, description; one per normalised name and type in a Topic |
+| `entities` | name, normalised name, type (a key of `internal/nodetype`), description; one per normalised name and type in a Topic |
 | `relationships` | two Entities and a description; one per pair in a Topic |
 | `claims` | an Entity and a text; one per normalised text about an Entity |
 | `entity_posts`, `relationship_posts`, `claim_posts` | the Posts behind each item |

@@ -24,7 +24,10 @@ export interface EntityDetail {
     "id": number;
     "name": string;
     "type": string;
+    "typeName": string;
     "icon": string;
+    "color": string;
+    "shadow": string;
     "description": string;
     "authors": number;
     "postCount": number;
@@ -68,10 +71,18 @@ export interface Node {
     "name": string;
 
     /**
-     * Type is the Entity's type; a Claim's is "claim".
+     * Type is the Entity's type, a key of internal/nodetype; a Claim's is "claim".
      */
     "type": string;
+
+    /**
+     * TypeName, Icon, Color and Shadow draw an Entity as the Figma "Graph node" variant of its type (TypeName is the
+     * variant's English name, for a type the interface has no label for); a Claim has none.
+     */
+    "typeName": string;
     "icon": string;
+    "color": string;
+    "shadow": string;
     "description": string;
 
     /**

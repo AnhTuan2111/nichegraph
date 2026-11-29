@@ -11,7 +11,7 @@ import (
 )
 
 const getEntity = `-- name: GetEntity :one
-SELECT id, topic_id, run_id, name, norm_name, type, icon, description FROM entities
+SELECT id, topic_id, run_id, name, norm_name, type, description FROM entities
 WHERE id = ?
 `
 
@@ -25,7 +25,6 @@ func (q *Queries) GetEntity(ctx context.Context, id int64) (Entity, error) {
 		&i.Name,
 		&i.NormName,
 		&i.Type,
-		&i.Icon,
 		&i.Description,
 	)
 	return i, err
@@ -80,7 +79,7 @@ func (q *Queries) GraphClaims(ctx context.Context, topicID int64) ([]GraphClaims
 }
 
 const graphNodes = `-- name: GraphNodes :many
-SELECT e.id, e.name, e.type, e.icon, e.description, COUNT(ep.post_id) AS posts
+SELECT e.id, e.name, e.type, e.description, COUNT(ep.post_id) AS posts
 FROM entities e
 LEFT JOIN entity_posts ep ON ep.entity_id = e.id
 WHERE e.topic_id = ?
@@ -92,7 +91,6 @@ type GraphNodesRow struct {
 	ID          int64
 	Name        string
 	Type        string
-	Icon        string
 	Description string
 	Posts       int64
 }
@@ -111,7 +109,6 @@ func (q *Queries) GraphNodes(ctx context.Context, topicID int64) ([]GraphNodesRo
 			&i.ID,
 			&i.Name,
 			&i.Type,
-			&i.Icon,
 			&i.Description,
 			&i.Posts,
 		); err != nil {

@@ -1,5 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react"
 
+import { viTypeLabels } from "@/graph/type-labels"
+
 // The interface's words in Vietnamese and English (Settings, "Ngôn ngữ giao diện"). The Vietnamese is the Figma text.
 const vi = {
   newTopic: "+ Chủ đề mới",
@@ -41,6 +43,8 @@ const vi = {
   postsLabel: "bài viết",
   newestPost: "bài mới nhất",
   claims: "Ý kiến",
+  // An Entity type's name: the Vietnamese one, or the Figma variant's English name for a type that has none.
+  typeLabel: (key: string, name: string) => viTypeLabels[key] ?? name,
   postsAbout: (claim: string) => `Bài viết về “${claim}”`,
   openPost: "Mở bài gốc",
   replyTo: (who: string, to: string) => `u/${who} trả lời u/${to}`,
@@ -119,6 +123,7 @@ const en: Strings = {
   postsLabel: "posts",
   newestPost: "newest post",
   claims: "Claims",
+  typeLabel: (_key, name) => name,
   postsAbout: (claim) => `Posts about “${claim}”`,
   openPost: "Open post",
   replyTo: (who, to) => `u/${who} replying to u/${to}`,

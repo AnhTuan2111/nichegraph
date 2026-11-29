@@ -9,7 +9,7 @@ ON CONFLICT (key) DO UPDATE SET value = excluded.value;
 
 -- name: GraphNodes :many
 -- The graph's nodes: each Entity with the number of Posts it rests on, which sizes its label.
-SELECT e.id, e.name, e.type, e.icon, e.description, COUNT(ep.post_id) AS posts
+SELECT e.id, e.name, e.type, e.description, COUNT(ep.post_id) AS posts
 FROM entities e
 LEFT JOIN entity_posts ep ON ep.entity_id = e.id
 WHERE e.topic_id = ?

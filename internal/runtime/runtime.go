@@ -14,6 +14,8 @@ import (
 	"strings"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+
+	"github.com/AnhTuan2111/nichegraph/internal/nodetype"
 )
 
 // Runtime is one way to reach the model: an agent CLI on the person's subscription, or an API key.
@@ -75,10 +77,6 @@ type ExtractInput struct {
 // ExtractResult is the graph the model took from one batch (GraphRAG extract_graph and extract_covariates). Every item
 // names the Posts it rests on; the Run drops an item that names a Post not in the batch (issue #1, step 4).
 type ExtractResult struct {
-	Types []struct {
-		Name string `json:"name"`
-		Icon string `json:"icon"`
-	} `json:"types"`
 	Entities []struct {
 		Name        string   `json:"name"`
 		Type        string   `json:"type"`
@@ -111,6 +109,7 @@ func Extract(ctx context.Context, rt Runtime, in ExtractInput) (ExtractResult, e
 	}
 
 	prompt, err := fill("extract.md", map[string]string{
+		"{{TYPES}}":    strings.Join(nodetype.Keys(), ", "),
 		"{{QUESTION}}": in.Question,
 		"{{ENTITIES}}": string(entities),
 		"{{POSTS}}":    string(posts),

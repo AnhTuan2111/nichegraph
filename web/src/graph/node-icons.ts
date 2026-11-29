@@ -1,10 +1,10 @@
 import * as Phosphor from "@phosphor-icons/react"
 import type { Icon } from "@phosphor-icons/react"
 
-// docs/design-system.md: "Graph node" is not a React component; each type maps to a Phosphor icon in the fill weight
-// and an --icon-* colour that 3d-force-graph draws, with a hard shadow in the opposite token colour (Figma "Graph
-// node", 6:472: Homestay is red on blue, Place blue on red). The model names each type's Phosphor icon in kebab-case
-// (internal/runtime/prompts/extract.md); the colour is taken from the type's name, so a type keeps its colour.
+// docs/design-system.md: "Graph node" is not a React component. Each Entity type is a Figma "Graph node" variant
+// (internal/nodetype, exported from component set 6:472): a Phosphor icon in the fill weight, an --icon-* colour that
+// 3d-force-graph draws, and a hard shadow in the primary (red) or secondary (blue) colour. The back end sends the three
+// with every node, so the interface draws a type as Figma does without a list of its own.
 
 export type IconColor =
   | "red"
@@ -21,23 +21,6 @@ export type IconColor =
   | "grey"
   | "white"
 
-const palette: IconColor[] = [
-  "red",
-  "blue",
-  "orange",
-  "sky",
-  "magenta",
-  "teal",
-  "violet",
-  "yellow",
-  "cyan",
-  "lime",
-  "brown",
-]
-
-// Blue-ish fills take the primary (red) shadow, the rest the secondary (blue) one, as Homestay and Place do in Figma.
-const coolColors = new Set<IconColor>(["blue", "sky", "violet", "cyan", "teal"])
-
 export type NodeLook = { icon: Icon; color: IconColor; shadow: "primary" | "secondary" }
 
 const pascal = (kebab: string) =>
@@ -49,25 +32,25 @@ const pascal = (kebab: string) =>
 
 const icons = Phosphor as unknown as Record<string, Icon | undefined>
 
-/** The Phosphor icon for a kebab-case name, or a circle when the name is unknown. */
+/** The Phosphor icon for a kebab-case name, or a hexagon (Figma's Other) when the name is unknown. */
 export function iconByName(name: string): Icon {
-  return icons[pascal(name)] ?? icons[`${pascal(name)}Icon`] ?? Phosphor.Circle
+  return icons[pascal(name)] ?? icons[`${pascal(name)}Icon`] ?? Phosphor.Hexagon
 }
 
-function hash(s: string): number {
-  let h = 0
-  for (const c of s) h = (h * 31 + c.codePointAt(0)!) | 0
-  return Math.abs(h)
-}
+/** What a node carries to be drawn: the Entity's look from the back end, or a Claim. */
+export type NodeStyle = { type: string; icon: string; color: string; shadow: string; ad?: boolean }
 
-/** How a node of the given type is drawn. Claims are a speech bubble; advertising claims are grey. */
-export function nodeLook(type: string, icon: string, ad = false): NodeLook {
-  if (type === "claim") {
-    return { icon: Phosphor.ChatCenteredText, color: ad ? "grey" : "white", shadow: "primary" }
+/** How a node is drawn. Claims are a speech bubble, white with the primary shadow; advertising claims are grey. */
+export function nodeLook(n: NodeStyle): NodeLook {
+  if (n.type === "claim") {
+    return { icon: Phosphor.ChatCenteredText, color: n.ad ? "grey" : "white", shadow: "primary" }
   }
 
-  const color = palette[hash(type) % palette.length]!
-  return { icon: iconByName(icon || "circle"), color, shadow: coolColors.has(color) ? "primary" : "secondary" }
+  return {
+    icon: iconByName(n.icon || "hexagon"),
+    color: (n.color || "grey") as IconColor,
+    shadow: n.shadow === "primary" ? "primary" : "secondary",
+  }
 }
 
 /** The CSS colour of an --icon-* token. */

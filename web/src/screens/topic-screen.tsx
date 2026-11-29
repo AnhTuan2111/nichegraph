@@ -64,9 +64,9 @@ function TopicScreen({
   }, [entityRef, version])
 
   const types = useMemo(() => {
-    const counts = new Map<string, { icon: string; count: number }>()
+    const counts = new Map<string, { node: api.Node; count: number }>()
     for (const n of graph.nodes ?? []) {
-      const c = counts.get(n.type) ?? { icon: n.icon, count: 0 }
+      const c = counts.get(n.type) ?? { node: n, count: 0 }
       c.count++
       counts.set(n.type, c)
     }
@@ -89,7 +89,7 @@ function TopicScreen({
   }
 
   const empty = (graph.nodes ?? []).length === 0
-  const typeName = (type: string) => (type === "claim" ? t.claims : type)
+  const typeName = (node: api.Node) => (node.type === "claim" ? t.claims : t.typeLabel(node.type, node.typeName))
 
   return (
     <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-size-[16px_16px]">
@@ -106,12 +106,11 @@ function TopicScreen({
           </div>
           {!empty && (
             <div className="flex flex-wrap gap-2">
-              {types.map(([type, { icon, count }]) => (
+              {types.map(([type, { node, count }]) => (
                 <TypeChip
                   key={type}
-                  type={type}
-                  icon={icon}
-                  label={typeName(type)}
+                  node={node}
+                  label={typeName(node)}
                   count={count}
                   on={!hidden.has(type)}
                   onToggle={() =>
@@ -164,7 +163,7 @@ function TopicScreen({
               key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}`}
               entity={entity}
               claimId={selected.kind === "claim" ? selected.ref : undefined}
-              typeLabel={entity.type}
+              typeLabel={t.typeLabel(entity.type, entity.typeName)}
               onClose={() => setSelected(null)}
             />
           </div>

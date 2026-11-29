@@ -35,7 +35,6 @@ type Entity struct {
 	Name        string
 	NormName    string
 	Type        string
-	Icon        string
 	Description string
 }
 

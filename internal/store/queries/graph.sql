@@ -39,11 +39,10 @@ WHERE topic_id = ? AND reddit_id = ?;
 
 -- name: UpsertEntity :one
 -- A merged Entity keeps its first description unless it had none.
-INSERT INTO entities (topic_id, run_id, name, norm_name, type, icon, description)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO entities (topic_id, run_id, name, norm_name, type, description)
+VALUES (?, ?, ?, ?, ?, ?)
 ON CONFLICT (topic_id, norm_name, type) DO UPDATE SET
-    description = CASE WHEN entities.description = '' THEN excluded.description ELSE entities.description END,
-    icon = CASE WHEN entities.icon = '' THEN excluded.icon ELSE entities.icon END
+    description = CASE WHEN entities.description = '' THEN excluded.description ELSE entities.description END
 RETURNING id;
 
 -- name: ListEntities :many

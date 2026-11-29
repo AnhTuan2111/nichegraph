@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AnhTuan2111/nichegraph/internal/nodetype"
 	"github.com/AnhTuan2111/nichegraph/internal/run"
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
@@ -350,9 +351,14 @@ type Node struct {
 	Kind string `json:"kind"`
 	Ref  int64  `json:"ref"`
 	Name string `json:"name"`
-	// Type is the Entity's type; a Claim's is "claim".
-	Type        string `json:"type"`
+	// Type is the Entity's type, a key of internal/nodetype; a Claim's is "claim".
+	Type string `json:"type"`
+	// TypeName, Icon, Color and Shadow draw an Entity as the Figma "Graph node" variant of its type (TypeName is the
+	// variant's English name, for a type the interface has no label for); a Claim has none.
+	TypeName    string `json:"typeName"`
 	Icon        string `json:"icon"`
+	Color       string `json:"color"`
+	Shadow      string `json:"shadow"`
 	Description string `json:"description"`
 	// Posts is how many Posts an Entity rests on; Authors how many people back a Claim.
 	Posts   int64 `json:"posts"`
@@ -411,9 +417,10 @@ func (s *Service) Graph(ctx context.Context, topicID int64) (Graph, error) {
 	g := Graph{Nodes: make([]Node, 0, len(entities)+len(claims)), Links: make([]Link, 0, len(links)+len(claims))}
 
 	for _, n := range entities {
+		t := nodetype.Lookup(n.Type)
 		g.Nodes = append(g.Nodes, Node{
-			ID: entityNode(n.ID), Kind: "entity", Ref: n.ID, Name: n.Name, Type: n.Type, Icon: n.Icon,
-			Description: n.Description, Posts: n.Posts,
+			ID: entityNode(n.ID), Kind: "entity", Ref: n.ID, Name: n.Name, Type: t.Key, TypeName: t.Name, Icon: t.Icon,
+			Color: t.Color, Shadow: t.Shadow, Description: n.Description, Posts: n.Posts,
 		})
 	}
 
@@ -462,7 +469,10 @@ type EntityDetail struct {
 	ID          int64   `json:"id"`
 	Name        string  `json:"name"`
 	Type        string  `json:"type"`
+	TypeName    string  `json:"typeName"`
 	Icon        string  `json:"icon"`
+	Color       string  `json:"color"`
+	Shadow      string  `json:"shadow"`
 	Description string  `json:"description"`
 	Authors     int64   `json:"authors"`
 	PostCount   int64   `json:"postCount"`
@@ -488,8 +498,10 @@ func (s *Service) Entity(ctx context.Context, id int64) (EntityDetail, error) {
 		return EntityDetail{}, fmt.Errorf("listing posts: %w", err)
 	}
 
+	t := nodetype.Lookup(e.Type)
 	d := EntityDetail{
-		ID: e.ID, Name: e.Name, Type: e.Type, Icon: e.Icon, Description: e.Description, PostCount: int64(len(posts)),
+		ID: e.ID, Name: e.Name, Type: t.Key, TypeName: t.Name, Icon: t.Icon, Color: t.Color, Shadow: t.Shadow,
+		Description: e.Description, PostCount: int64(len(posts)),
 		Claims: make([]Claim, 0, len(claims)), Posts: make([]Post, 0, len(posts)),
 	}
 
