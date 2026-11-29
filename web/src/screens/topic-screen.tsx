@@ -33,6 +33,16 @@ function TopicScreen({
   const [topic, setTopic] = useState<api.TopicDetail | null>(null)
   const [graph, setGraph] = useState<api.Graph>({ nodes: [], links: [] })
   const [selected, setSelected] = useState<api.Node | null>(null)
+  // The entity whose claims are in the graph's data. Deselecting keeps it, so the claims are hidden rather than removed
+  // and the layout does not reheat (#37); selecting another entity replaces it.
+  const [expanded, setExpanded] = useState<string | null>(null)
+  const selectedEntity =
+    selected?.kind === "entity"
+      ? selected.id
+      : selected
+        ? (graph.links?.find((l) => l.source === selected.id)?.target ?? null)
+        : null
+  if (selectedEntity && selectedEntity !== expanded) setExpanded(selectedEntity)
   const [entity, setEntity] = useState<api.EntityDetail | null>(null)
   // Claims start hidden as a type: the graph draws only the selected entity's claims until the "Ý kiến" chip is on.
   const [hidden, setHidden] = useState<Set<string>>(new Set(["claim"]))
@@ -145,13 +155,7 @@ function TopicScreen({
             graph={graph}
             hiddenTypes={hidden}
             selected={selected?.id ?? null}
-            expanded={
-              selected?.kind === "entity"
-                ? selected.id
-                : selected
-                  ? (graph.links?.find((l) => l.source === selected.id)?.target ?? null)
-                  : null
-            }
+            expanded={expanded}
             adLabel={t.adShort}
             onSelect={setSelected}
           />

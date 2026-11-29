@@ -32,12 +32,16 @@ GROUP BY c.id
 ORDER BY authors DESC, c.id;
 
 -- name: ListEntityPosts :many
--- The Posts an Entity rests on, oldest first, with their Author's name.
+-- The Posts an Entity rests on, its own and those of its Claims (a Claim may rest on a Post the Entity does not; #39),
+-- oldest first, with their Author's name.
 SELECT p.reddit_id, p.parent_reddit_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
-FROM entity_posts ep
-JOIN posts p ON p.id = ep.post_id
+FROM posts p
 JOIN authors a ON a.id = p.author_id
-WHERE ep.entity_id = ?
+WHERE p.id IN (
+    SELECT ep.post_id FROM entity_posts ep WHERE ep.entity_id = sqlc.arg(entity_id)
+    UNION
+    SELECT cp.post_id FROM claim_posts cp JOIN claims c ON c.id = cp.claim_id WHERE c.entity_id = sqlc.arg(entity_id)
+)
 ORDER BY p.posted_at, p.id;
 
 -- name: TopicCounts :one

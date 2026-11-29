@@ -241,3 +241,56 @@ func TestDeleteTopicDeletesItsRuns(t *testing.T) {
 	_, err = s.GetTopic(t.Context(), topic.ID)
 	require.ErrorIs(t, err, sql.ErrNoRows)
 }
+
+// The node panel's Posts are the Entity's own and its Claims': a Claim may rest on a Post the Entity was never linked to,
+// as data stored by earlier versions has, and the panel must still show it (#39).
+func TestListEntityPostsHoldsItsClaimsPosts(t *testing.T) {
+	t.Parallel()
+
+	s, _ := open(t)
+	ctx := t.Context()
+
+	topic, err := s.CreateTopic(ctx, db.CreateTopicParams{Title: "Tam Đảo", CreatedAt: 1})
+	require.NoError(t, err)
+
+	run, err := s.StartRun(ctx, db.StartRunParams{TopicID: topic.ID, Question: "q", Runtime: "claude-code", StartedAt: 2})
+	require.NoError(t, err)
+
+	author, err := s.UpsertAuthor(ctx, "u1")
+	require.NoError(t, err)
+
+	post := func(id string, at int64) int64 {
+		p, err := s.AddPost(ctx, db.AddPostParams{
+			TopicID: topic.ID, RunID: run.ID, RedditID: id, AuthorID: author, Text: id, Link: "https://www.reddit.com/" + id,
+			PostedAt: at,
+		})
+		require.NoError(t, err)
+
+		return p
+	}
+	own, claimOnly := post("t3_own", 10), post("t1_claim", 20)
+	post("t3_other", 30) // a Post of the Topic about something else
+
+	entity, err := s.UpsertEntity(ctx, db.UpsertEntityParams{
+		TopicID: topic.ID, RunID: run.ID, Name: "Sapa", NormName: "sapa", Type: "place",
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.LinkEntityPost(ctx, db.LinkEntityPostParams{EntityID: entity, PostID: own, RunID: run.ID}))
+
+	claim, err := s.UpsertClaim(ctx, db.UpsertClaimParams{
+		TopicID: topic.ID, RunID: run.ID, EntityID: entity, Text: "3 ngày là đủ", NormText: "3 ngày là đủ",
+	})
+	require.NoError(t, err)
+	require.NoError(t, s.LinkClaimPost(ctx, db.LinkClaimPostParams{ClaimID: claim, PostID: own, RunID: run.ID}))
+	require.NoError(t, s.LinkClaimPost(ctx, db.LinkClaimPostParams{ClaimID: claim, PostID: claimOnly, RunID: run.ID}))
+
+	rows, err := s.ListEntityPosts(ctx, entity)
+	require.NoError(t, err)
+
+	ids := make([]string, 0, len(rows))
+	for _, r := range rows {
+		ids = append(ids, r.RedditID)
+	}
+
+	assert.Equal(t, []string{"t3_own", "t1_claim"}, ids, "its own and its Claim's, oldest first, once each")
+}
