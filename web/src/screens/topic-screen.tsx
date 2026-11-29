@@ -93,7 +93,7 @@ function TopicScreen({
 
   return (
     <section className="relative flex min-w-0 flex-1 flex-col overflow-hidden bg-background bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] bg-size-[16px_16px]">
-      <header className="relative z-10 flex items-start justify-between gap-4 px-5 pt-4">
+      <header className="relative z-10 flex items-start justify-between gap-4 px-5 pt-10">
         <div className="flex min-w-0 flex-col gap-3">
           <div className="flex min-w-0 items-baseline gap-2">
             <h1 className="truncate text-[15px] font-semibold">{topic?.title}</h1>
@@ -158,7 +158,7 @@ function TopicScreen({
         )}
         {/* Only the loaded entity that matches the selection is shown, never the one before it (CodeRabbit on #17). */}
         {selected && entity && entity.id === entityRef && (
-          <div className="absolute top-3 right-5 bottom-24 z-10 flex">
+          <div className="absolute top-10 right-5 bottom-24 z-10 flex">
             <EntityPanel
               key={`${entity.id}:${selected.kind === "claim" ? selected.ref : ""}`}
               entity={entity}
