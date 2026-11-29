@@ -15,7 +15,8 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   `nichegraph/nichegraph.db` in the user's configuration directory (`%AppData%` on Windows).
 - `internal/app`: what the window calls, as one Wails service: the Topics, starting a Topic from its first question,
   asking another question, deleting a Topic, the graph, an Entity's Claims and Posts, a Run's searches, which agent
-  CLIs are installed, and the settings (Runtime, language). Runs go in the background, one per Topic, and their
+  CLIs are installed and whether a Gemini API key is saved, saving and deleting that key, and the settings (Runtime,
+  language). Runs go in the background, one per Topic, and their
   progress reaches the window as the Wails event `run`. Besides each Entity, the graph it returns hangs each Claim on
   its Entity as a node of its own.
 - `web/`: the window's front end, React 19, Vite, TypeScript, Tailwind 4 with shadcn/ui's tokens, built with pnpm into
@@ -45,11 +46,19 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   `Gone` reads posts and comments again by id (`/api/posts/ids`, `/api/comments/ids`, 500 a request) and names those
   now deleted or removed.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
-  answer against the schema (`santhosh-tekuri/jsonschema`). Two Runtimes exist: Claude Code (`claude -p` with the
-  schema, the prompt on stdin, the person's own settings, MCP servers and skills left out) and Codex (`codex exec
-  --output-schema`, read-only sandbox, in a temporary folder). `Plan` and `Extract` fill the prompts in
+  answer against the schema (`santhosh-tekuri/jsonschema`). Three Runtimes exist: Claude Code (`claude -p` with the
+  schema, the prompt on stdin, the person's own settings, MCP servers and skills left out), Codex (`codex exec
+  --output-schema`, read-only sandbox, in a temporary folder) and the Gemini API (one `POST /v1beta/interactions` to
+  `gemini-3.8-flash` over `net/http` with the person's key, the schema as `response_format` and `store: false`; a rate
+  limit or an overload is retried after 2, 4 and 8 seconds, the daily quota is not; a key Google does not accept, 401,
+  403 or 400 with `API_KEY_INVALID`, is `ErrKeyRefused`). `Plan` and `Extract` fill the prompts in
   `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 5 subreddits, not the very large
   ones, and at most 10 short keywords, most important first.
+- `internal/keyring`: the person's secrets in the operating system's keyring (Windows Credential Manager, the macOS
+  Keychain, the Secret Service on Linux) through `zalando/go-keyring`, under the service `nichegraph`, each call
+  bounded by 60 seconds. It holds the Gemini API key (`gemini-api`); no secret goes into the SQLite file. The app
+  checks a pasted key with Google (`GET /v1beta/models/gemini-3.8-flash`) before keeping it, and the window only ever
+  gets its last four characters.
 - `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (197), each with its Phosphor icon,
   `--icon-*` colour and shadow colour, in `types.json`. The extract prompt lists the keys and the model picks one;
   the window gets each node's look from it.

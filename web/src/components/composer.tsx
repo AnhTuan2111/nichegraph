@@ -1,4 +1,4 @@
-import { CaretDown, TerminalWindow } from "@phosphor-icons/react"
+import { CaretDown, Key, TerminalWindow, type Icon } from "@phosphor-icons/react"
 import { useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react"
 
 import { AppIcon } from "@/components/app-icon"
@@ -11,11 +11,32 @@ import { cn } from "@/lib/utils"
 export const runtimes = [
   { id: "claude-code", name: "Claude Code" },
   { id: "codex", name: "Codex" },
+  { id: "gemini-api", name: "Gemini API" },
 ] as const
 
 export type RuntimeID = (typeof runtimes)[number]["id"]
 
 export const runtimeName = (id: string) => runtimes.find((r) => r.id === id)?.name ?? id
+
+/** Whether a Runtime can be used: its CLI is installed, or for the Gemini API, a key is saved. Unknown until Setup
+ * answers, and then taken as usable so the menu does not flash "Chưa cài". */
+export function runtimeReady(id: string, setup: Setup | null): boolean {
+  if (!setup) return true
+  if (id === "codex") return setup.codex.found
+  if (id === "gemini-api") return setup.gemini.saved
+  return setup.claudeCode.found
+}
+
+/** The Figma icon of a Runtime: Icon/terminal-window for the agent CLIs, Icon/key in blue with a red shadow for the
+ * Gemini API. */
+export function RuntimeIcon({ id, size, className }: { id: string; size: number; className?: string }) {
+  const icon: Icon = id === "gemini-api" ? Key : TerminalWindow
+  return id === "gemini-api" ? (
+    <AppIcon icon={icon} size={size} shadowTone="primary" className={cn("text-secondary", className)} />
+  ) : (
+    <AppIcon icon={icon} size={size} className={className} />
+  )
+}
 
 function ModelMenu({
   menuRef,
@@ -33,14 +54,10 @@ function ModelMenu({
   onSettings: () => void
 }) {
   const t = useStrings()
-  const found: Record<RuntimeID, boolean> = {
-    "claude-code": setup?.claudeCode.found ?? true,
-    codex: setup?.codex.found ?? true,
-  }
 
   // Figma "Model menu" (32:1469): 300px, muted, 1px border, radius 8, padding 6, gap 2; "Model option" rows padding 9 10,
-  // gap 10, a 22px icon, the name Medium 14 and a Regular 12 note: muted for "Đang dùng", destructive for "Chưa cài",
-  // the row at 45% when unavailable; a divider, then "Cài đặt model".
+  // gap 10, a 22px icon, the name Medium 14 and a Regular 12 note: muted for "Đang dùng", destructive for "Chưa cài"
+  // or, for the Gemini API, "Chưa có key", the row at 45% when unavailable; a divider, then "Cài đặt model".
   return (
     <div
       ref={menuRef}
@@ -51,7 +68,7 @@ function ModelMenu({
     >
       {runtimes.map((r) => {
         const selected = r.id === current
-        const available = found[r.id]
+        const available = runtimeReady(r.id, setup)
         return (
           <button
             key={r.id}
@@ -66,10 +83,10 @@ function ModelMenu({
               !available && "cursor-default hover:bg-transparent",
             )}
           >
-            <AppIcon icon={TerminalWindow} size={22} className={cn(!available && "opacity-45")} />
+            <RuntimeIcon id={r.id} size={22} className={cn(!available && "opacity-45")} />
             <span className={cn("flex-1 text-sm font-medium", !available && "opacity-45")}>{r.name}</span>
             <span className={cn("text-xs", available ? "text-muted-foreground" : "text-destructive")}>
-              {!available ? t.notInstalled : selected ? t.inUse : ""}
+              {!available ? (r.id === "gemini-api" ? t.noKey : t.notInstalled) : selected ? t.inUse : ""}
             </span>
           </button>
         )
@@ -169,7 +186,7 @@ function Composer({
         onClick={() => setOpen((v) => !v)}
         className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-2 hover:bg-muted"
       >
-        <AppIcon icon={TerminalWindow} size={18} />
+        <RuntimeIcon id={runtime} size={18} />
         <span className="text-[13px] font-medium">{runtimeName(runtime)}</span>
         <CaretDown weight="fill" size={14} className="text-muted-foreground" aria-hidden="true" />
       </button>

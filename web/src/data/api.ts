@@ -6,6 +6,7 @@ import { Browser, Events } from "@wailsio/runtime"
 import * as service from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/service"
 import type {
   EntityDetail,
+  GeminiKey,
   Graph,
   Search,
   Settings,
@@ -14,7 +15,7 @@ import type {
   TopicDetail,
 } from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/models"
 
-export type { EntityDetail, Graph, Search, Settings, Setup, Topic, TopicDetail }
+export type { EntityDetail, GeminiKey, Graph, Search, Settings, Setup, Topic, TopicDetail }
 export type { Claim, Link, Node, Post, Run } from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/models"
 
 /** A Run's progress, as internal/run sends it (run.Event). */
@@ -39,6 +40,8 @@ export const searches = async (runID: number): Promise<Search[]> => (await servi
 export const setup = (): Promise<Setup> => service.Setup()
 export const settings = (): Promise<Settings> => service.Settings()
 export const saveSettings = (s: Settings): Promise<void> => service.SaveSettings(s)
+export const saveGeminiKey = (key: string): Promise<GeminiKey> => service.SaveGeminiKey(key)
+export const deleteGeminiKey = (): Promise<void> => service.DeleteGeminiKey()
 
 /** Calls back with every Run event until the returned function is called. */
 export function onRunEvent(callback: (e: RunEvent) => void): () => void {
