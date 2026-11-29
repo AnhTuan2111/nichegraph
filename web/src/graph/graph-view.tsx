@@ -140,6 +140,24 @@ function nodeSize(n: GraphNode): number {
   return 9.6 + Math.min(n.posts, 40) * 0.16
 }
 
+// Entities linked to nothing stay near but apart, so the frame and the centre are set by the linked nodes.
+function linkedNodes(all: GraphNode[], links: GraphLink[]): GraphNode[] {
+  const linked = new Set<string>()
+  for (const l of links) {
+    linked.add(typeof l.source === "string" ? l.source : l.source.id)
+    linked.add(typeof l.target === "string" ? l.target : l.target.id)
+  }
+  return (linked.size > 0 ? all.filter((n) => linked.has(n.id)) : all).filter((n) => n.x !== undefined)
+}
+
+// The centre of the graph: the mean position of its linked nodes, the point the view turns around (#34).
+function graphCentre(all: GraphNode[], links: GraphLink[]): THREE.Vector3 {
+  const nodes = linkedNodes(all, links)
+  const c = new THREE.Vector3()
+  for (const n of nodes) c.add(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0))
+  return nodes.length > 0 ? c.divideScalar(nodes.length) : c
+}
+
 export type GraphViewProps = {
   graph: Graph
   hiddenTypes: Set<string>
@@ -191,18 +209,9 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     fg.onEngineStop(() => {
       if (!pendingFit.current) return
       pendingFit.current = false
-      // Entities linked to nothing stay near but apart; the frame is set by the linked ones.
-      const linked = new Set<string>()
-      for (const l of fg.graphData().links as GraphLink[]) {
-        linked.add(typeof l.source === "string" ? l.source : l.source.id)
-        linked.add(typeof l.target === "string" ? l.target : l.target.id)
-      }
-      const all = fg.graphData().nodes as GraphNode[]
-      const nodes = linked.size > 0 ? all.filter((n) => linked.has(n.id)) : all
+      const nodes = linkedNodes(fg.graphData().nodes as GraphNode[], fg.graphData().links as GraphLink[])
       if (nodes.length === 0) return
-      const c = new THREE.Vector3()
-      for (const n of nodes) c.add(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0))
-      c.divideScalar(nodes.length)
+      const c = graphCentre(fg.graphData().nodes as GraphNode[], fg.graphData().links as GraphLink[])
       const reach = nodes
         .map((n) => c.distanceTo(new THREE.Vector3(n.x ?? 0, n.y ?? 0, n.z ?? 0)))
         .sort((a, b) => a - b)[Math.floor((nodes.length - 1) * 0.95)]!
@@ -464,18 +473,19 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     if (!fg) return
     const selectedNode = restyle.current(fg)
 
-    // Flies to the selection from where the camera is, far enough to see its claims bloom around it, and keeps it in
-    // the left part of the view, since the node panel covers the right (screen 04).
+    // Flies towards the selection, far enough to see its claims bloom around it, but keeps looking at the centre of the
+    // graph, so the view still turns around that centre afterwards rather than around the node: the orbit controls take
+    // the point looked at as their target (three-render-objects, cameraPosition). The camera goes to the far side of the
+    // node from the centre, which puts the node in front of it in the middle of the view (owner, 2026-11-30; #34).
     if (selectedNode && selectedNode.x !== undefined) {
       const camera = fg.camera() as THREE.PerspectiveCamera
       const node = new THREE.Vector3(selectedNode.x, selectedNode.y ?? 0, selectedNode.z ?? 0)
+      const centre = graphCentre(fg.graphData().nodes as GraphNode[], fg.graphData().links as GraphLink[])
       const distance = 170
-      const dir = camera.position.clone().sub(node).normalize()
-      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0)
-      const halfWidth = distance * Math.tan((camera.fov * Math.PI) / 360) * camera.aspect
-      const target = node.clone().addScaledVector(right, halfWidth * 0.3)
-      const position = target.clone().addScaledVector(dir, distance)
-      fg.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: target.x, y: target.y, z: target.z }, 1200)
+      // A node at the centre (the place a Topic is about often is) keeps the direction the camera looks from.
+      const away = node.distanceTo(centre) > 1 ? node.clone().sub(centre) : camera.position.clone().sub(centre)
+      const position = node.clone().addScaledVector(away.normalize(), distance)
+      fg.cameraPosition({ x: position.x, y: position.y, z: position.z }, { x: centre.x, y: centre.y, z: centre.z }, 1200)
     }
   }, [selected, hiddenTypes, graph, expanded])
 
