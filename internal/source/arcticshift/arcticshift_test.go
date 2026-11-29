@@ -179,6 +179,24 @@ func TestCommentsLeaveOutRemovedComments(t *testing.T) {
 	assert.Equal(t, "t1_a", comments[0].ParentID)
 }
 
+// Comments the API collapsed into a "more" node are reported, with the comments that were read.
+func TestCommentsReportACollapsedTree(t *testing.T) {
+	t.Parallel()
+
+	tree := `{"data":[
+	 {"kind":"t1","data":{"id":"a","author":"author1","body":"kept","parent_id":"t3_p",
+	  "created_utc":1,"permalink":"/r/x/comments/p/t/a/","replies":""}},
+	 {"kind":"more","data":{"count":2,"children":["b","c"]}}]}`
+
+	c, _, _ := newClient(t, answer{status: http.StatusOK, body: tree})
+
+	comments, err := c.Comments(t.Context(), "t3_p")
+	require.ErrorIs(t, err, ErrIncomplete)
+	require.ErrorContains(t, err, "2 comments")
+	require.Len(t, comments, 1)
+	assert.Equal(t, "t1_a", comments[0].ID)
+}
+
 // A timeout answer is retried after the wait the server names in X-RateLimit-Reset.
 func TestTimeoutIsRetriedAfterTheReset(t *testing.T) {
 	t.Parallel()

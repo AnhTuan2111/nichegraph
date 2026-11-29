@@ -39,6 +39,10 @@ const (
 // ErrUnavailable is returned when Arctic Shift still refuses after every attempt (rate limited or timed out).
 var ErrUnavailable = errors.New("arctic shift is busy")
 
+// ErrIncomplete is returned with the comments that were read when the tree still holds a "more" node: comments the API
+// collapsed past the limit (API README, /api/comments/tree). The caller decides whether a partial thread is enough.
+var ErrIncomplete = errors.New("comment tree is incomplete")
+
 // Post is a post or a comment as NicheGraph keeps it (docs/glossary.md: a comment is a Post with a parent Post).
 type Post struct {
 	// ID is Reddit's full name: t3_ for a post, t1_ for a comment.
@@ -108,7 +112,8 @@ func (c *Client) SearchPosts(ctx context.Context, subreddit, query string) ([]Po
 }
 
 // Comments returns every comment under the post with full name postID, parents before their replies, without those
-// deleted or removed. A reply to a removed comment is kept; its ParentID names the comment that was left out.
+// deleted or removed. A reply to a removed comment is kept; its ParentID names the comment that was left out. If the
+// API collapsed some comments, the rest are returned with an error wrapping ErrIncomplete.
 func (c *Client) Comments(ctx context.Context, postID string) ([]Post, error) {
 	params := url.Values{}
 	params.Set("link_id", postID)
@@ -122,12 +127,22 @@ func (c *Client) Comments(ctx context.Context, postID string) ([]Post, error) {
 		return nil, fmt.Errorf("reading the comments of %s: %w", postID, err)
 	}
 
-	var comments []Post
+	var (
+		comments  []Post
+		collapsed int
+	)
 
 	var walk func(things []thing)
 	walk = func(things []thing) {
 		for _, t := range things {
-			// "more" stands for comments collapsed past the limit; with treeLimit none are expected.
+			// "more" stands for comments collapsed past the limit; with treeLimit none are expected, but a thread
+			// longer than the limit would have them.
+			if t.Kind == "more" {
+				collapsed += len(t.Data.Children)
+
+				continue
+			}
+
 			if t.Kind != "t1" {
 				continue
 			}
@@ -148,6 +163,10 @@ func (c *Client) Comments(ctx context.Context, postID string) ([]Post, error) {
 	}
 
 	walk(answer.Data)
+
+	if collapsed > 0 {
+		return comments, fmt.Errorf("%w: %d comments of %s were collapsed", ErrIncomplete, collapsed, postID)
+	}
 
 	return comments, nil
 }

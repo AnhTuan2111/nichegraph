@@ -19,7 +19,7 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   one query (`/api/posts/search`, 100 posts) and reads a post's whole comment tree (`/api/comments/tree`). A rate limit
   (HTTP 429) or a timeout answer (HTTP 422, "Timeout. Maybe slow down a bit") is retried after the seconds in
   `X-RateLimit-Reset`, at most a minute, four attempts in all. Posts and comments deleted or removed on Reddit are
-  left out. Nothing calls it yet; the Run does (issue #5).
+  left out. A tree with comments collapsed past the limit returns the comments read and an error (`ErrIncomplete`). Nothing calls it yet; the Run does (issue #5).
 
 ## Data
 

@@ -29,6 +29,8 @@ type comment struct {
 	RemovedByCategory *string `json:"removed_by_category"`
 	Meta              meta    `json:"_meta"`
 	Replies           listing `json:"replies"`
+	// Children is set on a "more" node only: the ids of the comments collapsed into it.
+	Children []string `json:"children"`
 }
 
 // thing is one node of a comment tree: kind "t1" for a comment, "more" for comments collapsed past the limit.
