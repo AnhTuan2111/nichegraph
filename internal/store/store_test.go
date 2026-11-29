@@ -52,6 +52,33 @@ func TestOpenCreatesAPrivateMigratedDatabase(t *testing.T) {
 	}
 }
 
+// A new database in a folder that already exists leaves that folder's permissions alone: -db may name the person's
+// Documents.
+func TestOpenKeepsAnExistingFolderAsItIs(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permission bits do not apply on Windows")
+	}
+
+	dir := t.TempDir()
+	require.NoError(t, os.Chmod(dir, 0o755)) //nolint:gosec // The folder is shared on purpose, like a home folder.
+
+	path := filepath.Join(dir, "nichegraph.db")
+
+	s, err := store.Open(t.Context(), path)
+	require.NoError(t, err)
+	require.NoError(t, s.Close())
+
+	info, err := os.Stat(dir)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+
+	file, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), file.Mode().Perm())
+}
+
 // Reopening keeps the data and applies no migration twice: the file is the state.
 func TestOpenReopensTheSameData(t *testing.T) {
 	t.Parallel()
