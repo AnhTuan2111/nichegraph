@@ -31,6 +31,54 @@ func (q *Queries) GetEntity(ctx context.Context, id int64) (Entity, error) {
 	return i, err
 }
 
+const graphClaims = `-- name: GraphClaims :many
+SELECT c.id, c.entity_id, c.text, COUNT(DISTINCT p.author_id) AS authors, CAST(MIN(p.is_ad) AS INTEGER) AS all_ads
+FROM claims c
+JOIN claim_posts cp ON cp.claim_id = c.id
+JOIN posts p ON p.id = cp.post_id
+WHERE c.topic_id = ?
+GROUP BY c.id
+ORDER BY c.id
+`
+
+type GraphClaimsRow struct {
+	ID       int64
+	EntityID int64
+	Text     string
+	Authors  int64
+	AllAds   int64
+}
+
+// The graph's Claim nodes, hung on their Entity; all_ads is 1 when every Post behind the Claim is flagged.
+func (q *Queries) GraphClaims(ctx context.Context, topicID int64) ([]GraphClaimsRow, error) {
+	rows, err := q.db.QueryContext(ctx, graphClaims, topicID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GraphClaimsRow{}
+	for rows.Next() {
+		var i GraphClaimsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.EntityID,
+			&i.Text,
+			&i.Authors,
+			&i.AllAds,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const graphNodes = `-- name: GraphNodes :many
 SELECT e.id, e.name, e.type, e.icon, e.description, COUNT(ep.post_id) AS posts
 FROM entities e
@@ -81,7 +129,7 @@ func (q *Queries) GraphNodes(ctx context.Context, topicID int64) ([]GraphNodesRo
 }
 
 const listEntityClaims = `-- name: ListEntityClaims :many
-SELECT c.id, c.text, COUNT(DISTINCT p.author_id) AS authors,
+SELECT c.id, c.text, COUNT(DISTINCT p.author_id) AS authors, CAST(MIN(p.is_ad) AS INTEGER) AS all_ads,
        CAST(group_concat(DISTINCT p.reddit_id) AS TEXT) AS post_ids
 FROM claims c
 JOIN claim_posts cp ON cp.claim_id = c.id
@@ -95,6 +143,7 @@ type ListEntityClaimsRow struct {
 	ID      int64
 	Text    string
 	Authors int64
+	AllAds  int64
 	PostIds string
 }
 
@@ -112,6 +161,7 @@ func (q *Queries) ListEntityClaims(ctx context.Context, entityID int64) ([]ListE
 			&i.ID,
 			&i.Text,
 			&i.Authors,
+			&i.AllAds,
 			&i.PostIds,
 		); err != nil {
 			return nil, err
@@ -220,4 +270,23 @@ type SetSettingParams struct {
 func (q *Queries) SetSetting(ctx context.Context, arg SetSettingParams) error {
 	_, err := q.db.ExecContext(ctx, setSetting, arg.Key, arg.Value)
 	return err
+}
+
+const topicCounts = `-- name: TopicCounts :one
+SELECT COUNT(*) AS posts, COUNT(DISTINCT author_id) AS authors
+FROM posts
+WHERE topic_id = ?
+`
+
+type TopicCountsRow struct {
+	Posts   int64
+	Authors int64
+}
+
+// The Topic's header: how many Posts it holds and how many Authors wrote them.
+func (q *Queries) TopicCounts(ctx context.Context, topicID int64) (TopicCountsRow, error) {
+	row := q.db.QueryRowContext(ctx, topicCounts, topicID)
+	var i TopicCountsRow
+	err := row.Scan(&i.Posts, &i.Authors)
+	return i, err
 }
