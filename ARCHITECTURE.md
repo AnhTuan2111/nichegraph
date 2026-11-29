@@ -25,7 +25,10 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   `web/src/bindings` (committed). Screens: the first start, a new Topic, a Topic with its graph, node panel and Runs
   menu, and Settings, in Vietnamese or English. The graph is 3d-force-graph drawn as the approved draft: a type's
   Phosphor icon in an `--icon-*` colour with a black outline and a hard shadow, the selection ringed, the rest
-  dimmed, the selected Entity's six most backed Claims labelled.
+  dimmed. Claims are left out of the graph's data except around the selected Entity, or all of them when the "Ý kiến"
+  chip is on, as 3d-force-graph's expandable-nodes example prunes collapsed nodes; six of them are labelled. A collide
+  force and a weak pull to the centre keep nodes apart and unlinked ones near, and the first view frames the linked
+  nodes.
 - `internal/store`: the local database, one SQLite file through `modernc.org/sqlite` (pure Go, no cgo). One
   connection, WAL, `synchronous=FULL`, foreign keys on, pragmas read back after opening; a new file is created 0600
   before SQLite opens it, a folder made for it is 0700 while an existing folder keeps its permissions, and on Unix an

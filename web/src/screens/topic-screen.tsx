@@ -34,7 +34,8 @@ function TopicScreen({
   const [graph, setGraph] = useState<api.Graph>({ nodes: [], links: [] })
   const [selected, setSelected] = useState<api.Node | null>(null)
   const [entity, setEntity] = useState<api.EntityDetail | null>(null)
-  const [hidden, setHidden] = useState<Set<string>>(new Set())
+  // Claims start hidden as a type: the graph draws only the selected entity's claims until the "Ý kiến" chip is on.
+  const [hidden, setHidden] = useState<Set<string>>(new Set(["claim"]))
 
   // version grows with every Run event, so the figures and the graph follow a Run as it stores batches.
   useEffect(() => {
@@ -143,6 +144,13 @@ function TopicScreen({
             graph={graph}
             hiddenTypes={hidden}
             selected={selected?.id ?? null}
+            expanded={
+              selected?.kind === "entity"
+                ? selected.id
+                : selected
+                  ? (graph.links?.find((l) => l.source === selected.id)?.target ?? null)
+                  : null
+            }
             adLabel={t.adShort}
             onSelect={setSelected}
           />
