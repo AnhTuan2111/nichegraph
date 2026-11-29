@@ -60,11 +60,54 @@ type geminiRequest struct {
 	Store             bool         `json:"store"`
 }
 
+// geminiError is an error body. Google's error page (docs/api-errors.md) gives `code` as a snake_case string such as
+// "quota_exceeded"; a key Google does not know came back on 2026-11-30 in the older Google API shape instead, `code` the
+// HTTP status as a number, `status` "INVALID_ARGUMENT" and the reason "API_KEY_INVALID" in `details`, and from
+// /interactions wrapped in an array. Both shapes are read.
 type geminiError struct {
 	Error struct {
-		Code    string `json:"code"`
-		Message string `json:"message"`
+		Code    json.RawMessage `json:"code"`
+		Status  string          `json:"status"`
+		Message string          `json:"message"`
+		Details []struct {
+			Reason string `json:"reason"`
+		} `json:"details"`
 	} `json:"error"`
+}
+
+// readGeminiError reads an error body in either shape; name is the snake_case code or the status, reason the first
+// reason in its details.
+func readGeminiError(raw []byte) (name, reason, message string) {
+	var e geminiError
+	if err := json.Unmarshal(raw, &e); err != nil {
+		var list []geminiError
+		if json.Unmarshal(raw, &list) != nil || len(list) == 0 {
+			return "", "", ""
+		}
+
+		e = list[0]
+	}
+
+	if err := json.Unmarshal(e.Error.Code, &name); err != nil || name == "" {
+		name = e.Error.Status
+	}
+
+	for _, d := range e.Error.Details {
+		if d.Reason != "" {
+			reason = d.Reason
+
+			break
+		}
+	}
+
+	return name, reason, e.Error.Message
+}
+
+// keyRefused says whether an error answer means Google does not accept the key: 401 or 403 (docs/api-errors.md), or
+// 400 with the reason API_KEY_INVALID, which is what an unknown key gets.
+func keyRefused(status int, reason string) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden ||
+		(status == http.StatusBadRequest && reason == "API_KEY_INVALID")
 }
 
 // Run implements Runtime.
@@ -131,15 +174,12 @@ func (g Gemini) interact(ctx context.Context, body []byte) ([]byte, bool, error)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		var e geminiError
-
-		_ = json.Unmarshal(raw, &e)
-		code := e.Error.Code
+		name, reason, message := readGeminiError(raw)
 		retry := resp.StatusCode == http.StatusServiceUnavailable ||
-			(resp.StatusCode == http.StatusTooManyRequests && code != "quota_exceeded")
+			(resp.StatusCode == http.StatusTooManyRequests && name != "quota_exceeded")
 
-		err := fmt.Errorf("gemini answered %d %s: %s", resp.StatusCode, code, e.Error.Message)
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		err := fmt.Errorf("gemini answered %d %s: %s", resp.StatusCode, name, message)
+		if keyRefused(resp.StatusCode, reason) {
 			err = fmt.Errorf("%w: %w", ErrKeyRefused, err)
 		}
 
@@ -179,15 +219,18 @@ func (g Gemini) CheckKey(ctx context.Context) error {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	switch {
-	case resp.StatusCode == http.StatusOK:
+	if resp.StatusCode == http.StatusOK {
 		return nil
-	case resp.StatusCode == http.StatusUnauthorized, resp.StatusCode == http.StatusForbidden:
-		// docs/api-errors.md: 401 "API key missing, invalid or expired", 403 the key lacks permission.
-		return fmt.Errorf("%w (HTTP %d)", ErrKeyRefused, resp.StatusCode)
-	default:
-		return fmt.Errorf("gemini answered %d while checking the key", resp.StatusCode)
 	}
+
+	raw, _ := io.ReadAll(resp.Body)
+	name, reason, message := readGeminiError(raw)
+
+	if keyRefused(resp.StatusCode, reason) {
+		return fmt.Errorf("%w (HTTP %d %s)", ErrKeyRefused, resp.StatusCode, name)
+	}
+
+	return fmt.Errorf("gemini answered %d %s while checking the key: %s", resp.StatusCode, name, message)
 }
 
 func (g Gemini) base() string {

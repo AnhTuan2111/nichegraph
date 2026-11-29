@@ -156,5 +156,46 @@ func TestGeminiCheckKey(t *testing.T) {
 	})
 	err := down.CheckKey(t.Context())
 	require.Error(t, err)
-	assert.NotErrorIs(t, err, ErrKeyRefused)
+	require.NotErrorIs(t, err, ErrKeyRefused)
+}
+
+// unknownKey is what Google answered on 2026-11-30 to a made-up key, from /models (an object) and from /interactions
+// (the same object in an array).
+const unknownKey = `{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.",` +
+	`"status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo",` +
+	`"reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}`
+
+func TestGeminiUnknownKeyIsRefused(t *testing.T) {
+	t.Parallel()
+
+	check := gemini(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(unknownKey))
+	})
+	require.ErrorIs(t, check.CheckKey(t.Context()), ErrKeyRefused)
+
+	call := gemini(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte("[" + unknownKey + "]"))
+	})
+
+	_, err := call.Run(t.Context(), "p", []byte(`{}`))
+	require.ErrorIs(t, err, ErrKeyRefused)
+	assert.Contains(t, err.Error(), "INVALID_ARGUMENT")
+	assert.NotContains(t, err.Error(), "test-key")
+}
+
+// Another 400, such as a schema Google cannot compile, is not a refused key.
+func TestGeminiOtherBadRequestIsNotARefusedKey(t *testing.T) {
+	t.Parallel()
+
+	rt := gemini(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"schema too complex"}}`))
+	})
+
+	_, err := rt.Run(t.Context(), "p", []byte(`{}`))
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrKeyRefused)
+	assert.Contains(t, err.Error(), "invalid_request")
 }
