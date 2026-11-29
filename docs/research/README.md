@@ -14,3 +14,4 @@ stays as written once dated; newer findings go in a newer note.
 | 2026-11-29 | [One person, many ways to sign in](2026-11-29-one-person-many-sign-ins.md) |
 | 2026-11-29 | [Calling Claude Code and Codex from a program](2026-11-29-codex-from-a-program.md) |
 | 2026-11-30 | [A calm graph and fluid motion](2026-11-30-calm-graph-and-fluid-motion.md) |
+| 2026-11-30 | [Sources after Reddit](2026-11-30-sources-after-reddit.md) |
