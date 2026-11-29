@@ -11,7 +11,9 @@ machine returned without logging in. Platform pages were read on 30 November 202
 - **An official route that needs no review.** The YouTube Data API's `search.list` searches public videos by a query
   term `q`, up to 50 a page ([search.list](https://developers.google.com/youtube/v3/docs/search/list)), and
   `commentThreads.list` returns a video's comment threads, up to 100 a page, with their replies as an optional part
-  ([commentThreads.list](https://developers.google.com/youtube/v3/docs/commentThreads/list)). "An API Client can search
+  ([commentThreads.list](https://developers.google.com/youtube/v3/docs/commentThreads/list)); that part may hold only
+  some of a thread's replies, and `comments.list` with the thread's `parentId` returns all of them
+  ([comments.list](https://developers.google.com/youtube/v3/docs/comments/list); CodeRabbit on #28). "An API Client can search
   for public videos but does not need user authorization to do so" (developer policies, III.D.2).
 - **Quota.** A new project gets "100 `search.list` calls ... and 10,000 units per day combined for all other endpoints";
   a comment-thread page costs 1 unit ([getting started](https://developers.google.com/youtube/v3/getting-started)).
@@ -60,8 +62,10 @@ machine returned without logging in. Platform pages were read on 30 November 202
 
 - The Research API is for "Qualified researchers in the U.S., Europe, Canada, and Brazil": academic institutions there,
   some not-for-profits, "independent of commercial interests", with ethical review and a research proposal
-  ([Research API](https://developers.tiktok.com/products/research-api/)). Whether another TikTok API searches videos
-  and comments by keyword was not read.
+  ([Research API](https://developers.tiktok.com/products/research-api/)).
+- The Commercial Content API, also behind TikTok's approval, searches ads by keyword and commercial content by author or
+  date ([getting started](https://developers.tiktok.com/docs/en/commercial-content-api-getting-started); CodeRabbit on
+  #28); it does not cover ordinary videos and comments. Whether another TikTok API searches those was not read.
 
 ## Voz
 

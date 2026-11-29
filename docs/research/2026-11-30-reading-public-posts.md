@@ -32,7 +32,9 @@ risk of each route is known. Requests were sent once, logged out, on 30 November
 - **[facebook-scraper](https://github.com/kevinzg/facebook-scraper)** (MIT, 3,343 stars) was last pushed on 22 June
   2024.
 - From the owner's machine, a logged-out request for a public group page (`facebook.com/groups/workingmemes`) returned
-  HTTP 400 with the title "Error", so a plain request is not enough; a browser or the GraphQL route is.
+  HTTP 400 with the title "Error", so a plain request is not enough. Whether a logged-out browser or the GraphQL route
+  reads that group was not tried; the scraper's own README warns that anonymous results "may be incomplete"
+  (CodeRabbit on #28).
 - **Meta's terms**: "You will not engage in Automated Data Collection without first obtaining Meta's express written
   permission"
   ([Automated Data Collection Terms](https://www.facebook.com/legal/automated_data_collection_terms)). In authenticated
@@ -56,6 +58,12 @@ risk of each route is known. Requests were sent once, logged out, on 30 November
   Playwright with an `ms_token` "from your cookies on tiktok.com"; its README warns of `EmptyResponseException`, "TikTok
   is blocking the request and detects you're a bot". Comment-only scrapers exist (RomySaputraSihananda/tiktok-comment-scrapper,
   pushed December 2025).
+- **TikTok's terms** for the rest of the world, Vietnam included, forbid to "use automated scripts to collect
+  information from or otherwise interact with the Services"
+  ([Terms of Service](https://www.tiktok.com/legal/page/row/terms-of-service/en)); the US terms forbid to "scrape,
+  crawl, export or otherwise extract any data or content in any form, for any purpose, from the Platform using any
+  automated system or software ... except as approved in writing"
+  ([US terms](https://www.tiktok.com/legal/page/us/terms-of-service/en); CodeRabbit on #28).
 
 ## Voz
 
@@ -81,5 +89,5 @@ Python tools above use Playwright, whose Go port is a community project,
 | YouTube | search and comments (yt-dlp) | nothing | forbidden without permission | nothing tied to the person; requests can be throttled |
 | Facebook | partly, rate-limited (facebook-gql-scraper's anonymous mode) | a browser, or the person's session for more | written permission required | the person's Facebook account, when logged in |
 | Threads | profiles in a browser; no search | the person's login for search | Meta's terms | the person's account, when logged in |
-| TikTok | through a browser with a token from cookies | Playwright | not read | the person's account, when its token is used |
+| TikTok | through a browser with a token from cookies | Playwright | forbidden ("automated scripts") | the person's account, when its token is used |
 | Voz | pages and RSS; no search | a way to find threads | "unauthorised collection" undefined | nothing tied to the person |

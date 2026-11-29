@@ -37,8 +37,11 @@ Read in the code on `main` at 2026-11-30 and in the libraries it uses (`web/node
   bounce"; springs are the default animation in SwiftUI; "When you're not sure, use a spring with bounce 0, which is
   also what you get if you don't specify the bounce". Bounce 0 gives "this smooth curve" with no overshoot; "a small
   bounce, like around 15%, doesn't feel very bouncy yet"; be "cautious about using values higher than around 0.4". The
-  conversion shown: mass 1, stiffness (2π ÷ duration)², damping 1 − 4π × bounce ÷ duration for bounce ≥ 0. The talk's
-  examples use `.spring(duration: 0.5)` and `.snappy(duration: 0.4)`.
+  conversion, as Flutter's `SpringDescription.withDurationAndBounce` documents it after SwiftUI: mass 1, stiffness
+  (2π ÷ duration)², damping 4π × (1 − bounce) ÷ duration for bounce ≥ 0, so bounce 0 is critical damping 4π ÷ duration
+  ([Flutter](https://api.flutter.dev/flutter/physics/SpringDescription/SpringDescription.withDurationAndBounce.html);
+  corrected after CodeRabbit on #28, the first reading of the talk's slide was wrong). The talk's examples use
+  `.spring(duration: 0.5)` and `.snappy(duration: 0.4)`.
 - **Why springs and not curves: interruption keeps velocity.** Same talk: an ease curve "is just a prespecified curve,
   so there's no way to represent an initial velocity"; "a spring animation uses the velocity it had when it was
   retargeted as the initial velocity towards its new destination"; the duration "is a perceptual duration", and "you
