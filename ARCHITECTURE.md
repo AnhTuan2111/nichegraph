@@ -56,7 +56,8 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 
 Every Post, Entity, Relationship, Claim and link records the Run that added it; deleting a Topic's latest Run undoes
 it, since every `run_id` cascades, and an earlier Run cannot be deleted while a later one may rest on what it added.
-An Entity also rests on the Posts of the Claims and Relationships about it. Deleting a Topic deletes its Runs and everything they added. A Claim's count is the number of
+An Entity also rests on the Posts of the Claims and Relationships about it. A Topic has at most one Run going (a
+unique index on the running ones); `FailInterruptedRuns` marks failed a Run the program was closed on. Deleting a Topic deletes its Runs and everything they added. A Claim's count is the number of
 distinct Authors behind it. Times are Unix milliseconds. What is kept of Posts, once they are stored, follows
 [the ADR on keeping Posts](docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md).
 

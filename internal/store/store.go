@@ -18,7 +18,8 @@ import (
 	"strings"
 
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // Registers the "sqlite" driver, pure Go, so the binary builds without cgo.
+	"modernc.org/sqlite" // Registers the "sqlite" driver, pure Go, so the binary builds without cgo.
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/AnhTuan2111/nichegraph/internal/store/db"
 )
@@ -221,4 +222,12 @@ func NullString(s string) sql.NullString {
 // NullInt64 is n as a nullable column that holds a value.
 func NullInt64(n int64) sql.NullInt64 {
 	return sql.NullInt64{Int64: n, Valid: true}
+}
+
+// IsConflict says whether err is a UNIQUE constraint the database refused, such as a second Run going on one Topic
+// (runs_one_running).
+func IsConflict(err error) bool {
+	var e *sqlite.Error
+
+	return errors.As(err, &e) && e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE
 }

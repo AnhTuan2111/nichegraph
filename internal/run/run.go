@@ -35,6 +35,9 @@ const (
 // ErrSourceBusy fails a Run whose every search failed (the screen "Arctic Shift overloaded" in #1).
 var ErrSourceBusy = errors.New("every search failed: arctic shift is busy")
 
+// ErrRunGoing refuses a Run on a Topic that already has one going.
+var ErrRunGoing = errors.New("the topic already has a run going")
+
 // Source is where Posts come from; *arcticshift.Client is the real one, tests use a fake.
 type Source interface {
 	SearchPosts(ctx context.Context, subreddit, query string) ([]arcticshift.Post, error)
@@ -59,6 +62,10 @@ func (r *Runner) Run(ctx context.Context, topicID int64, question string) (int64
 	started, err := r.Store.StartRun(ctx, db.StartRunParams{
 		TopicID: topicID, Question: question, Runtime: r.Runtime.Name(), StartedAt: r.millis(),
 	})
+	if store.IsConflict(err) {
+		return 0, ErrRunGoing
+	}
+
 	if err != nil {
 		return 0, fmt.Errorf("starting the run: %w", err)
 	}
@@ -352,7 +359,13 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 			continue
 		}
 
+		// stored maps each Post stored in this transaction to its id, shared by a thread's parts, so a post that heads
+		// every part is stored and counted once (CodeRabbit on #13).
+		stored := map[string]int64{}
+
 		if err := w.Store.Tx(ctx, func(q *db.Queries) error {
+			clear(stored)
+
 			for _, done := range pending {
 				// Read inside the transaction, so a part sees the Entities an earlier part of its thread stored.
 				known, err := q.ListEntities(ctx, w.topicID)
@@ -360,7 +373,7 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 					return fmt.Errorf("listing entities: %w", err)
 				}
 
-				if err := w.merge(ctx, q, done.posts, known, done.result); err != nil {
+				if err := w.merge(ctx, q, done.posts, known, done.result, stored); err != nil {
 					return err
 				}
 			}
@@ -370,6 +383,7 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 			return fmt.Errorf("storing batch %d: %w", i+1, err)
 		}
 
+		w.stored += len(stored)
 		pending = nil
 	}
 
@@ -388,13 +402,16 @@ type part struct {
 // of the batch, or an Entity neither the batch nor the Topic has, is dropped: every item stands for "someone wrote
 // this in this Post" (issue #1, step 4).
 func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Post, existing []db.Entity,
-	result runtime.ExtractResult,
+	result runtime.ExtractResult, stored map[string]int64,
 ) error {
+	// postIDs holds this batch's Posts only: an item may rest only on what the model was shown.
 	postIDs := map[string]int64{}
 
 	for _, p := range batch {
-		if _, ok := postIDs[p.ID]; ok {
-			continue // a long thread's post is in each of its batches
+		if id, ok := stored[p.ID]; ok {
+			postIDs[p.ID] = id // a long thread's post heads each of its parts
+
+			continue
 		}
 
 		authorID, err := q.UpsertAuthor(ctx, p.Author)
@@ -411,7 +428,7 @@ func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Pos
 		}
 
 		postIDs[p.ID] = id
-		w.stored++
+		stored[p.ID] = id
 	}
 
 	// A type keeps the icon it was first given: the model names a type's icon only in the batch where it lists the

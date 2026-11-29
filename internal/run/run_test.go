@@ -457,6 +457,64 @@ func TestDeletingARunUndoesIt(t *testing.T) {
 	assert.Equal(t, int64(1), claims[0].Authors, "the second run's post no longer backs the claim")
 }
 
+// A Topic has one Run going at a time; a Run cut off by the program closing is marked failed so the Topic runs again.
+func TestOneRunAtATime(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+
+	going, err := f.store.StartRun(t.Context(), db.StartRunParams{
+		TopicID: f.topicID, Question: "q0", Runtime: "claude-code", StartedAt: 1,
+	})
+	require.NoError(t, err)
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q1")
+	require.ErrorIs(t, err, ErrRunGoing)
+
+	n, err := f.store.FailInterruptedRuns(t.Context(), store.NullInt64(2))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), n)
+
+	run, err := f.store.GetRun(t.Context(), going.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "interrupted", run.Error.String)
+
+	f.source.searches["VietNam|Tam Dao"] = nil
+	_, err = f.runner.Run(t.Context(), f.topicID, "q2")
+	require.NoError(t, err)
+}
+
+// A long thread's post heads each part but is stored and counted once.
+func TestLongThreadPostCountedOnce(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_a", "author1", "Tam Đảo")}
+
+	for i := range 3 {
+		f.source.trees["t3_a"] = append(f.source.trees["t3_a"],
+			comment(fmt.Sprintf("t1_%d", i), "t3_a", "author2", strings.Repeat("y", batchChars/2)))
+	}
+
+	events := NewHub()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	sub := events.Subscribe(ctx, f.topicID)
+	f.runner.Events = events
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "q")
+	require.NoError(t, err)
+
+	var last Event
+	for len(sub) > 0 {
+		last = <-sub
+	}
+
+	assert.Equal(t, StepDone, last.Step)
+	assert.Equal(t, 4, last.Posts)
+}
+
 func TestBatchesKeepThreadsTogether(t *testing.T) {
 	t.Parallel()
 

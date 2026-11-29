@@ -26,3 +26,10 @@ WHERE id = ?;
 DELETE FROM runs
 WHERE runs.id = ? AND runs.status <> 'running'
   AND NOT EXISTS (SELECT 1 FROM runs AS later WHERE later.topic_id = runs.topic_id AND later.id > runs.id);
+
+-- name: FailInterruptedRuns :execrows
+-- A Run still running when the program starts was cut off by the program closing; the app marks it failed on start,
+-- so the Topic can run again (runs_one_running).
+UPDATE runs
+SET status = 'failed', error = 'interrupted', finished_at = ?
+WHERE status = 'running';

@@ -27,6 +27,22 @@ func (q *Queries) DeleteRun(ctx context.Context, id int64) (int64, error) {
 	return result.RowsAffected()
 }
 
+const failInterruptedRuns = `-- name: FailInterruptedRuns :execrows
+UPDATE runs
+SET status = 'failed', error = 'interrupted', finished_at = ?
+WHERE status = 'running'
+`
+
+// A Run still running when the program starts was cut off by the program closing; the app marks it failed on start,
+// so the Topic can run again (runs_one_running).
+func (q *Queries) FailInterruptedRuns(ctx context.Context, finishedAt sql.NullInt64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, failInterruptedRuns, finishedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const finishRun = `-- name: FinishRun :execrows
 UPDATE runs
 SET status = ?, error = ?, finished_at = ?
