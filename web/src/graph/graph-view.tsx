@@ -9,7 +9,7 @@ import { nodeLook } from "@/graph/node-icons"
 
 // The Topic's graph, drawn as the approved draft (.tmp/preview-3d/source/src/app.js, owner, 2026-11-28): each node an
 // icon sprite in its type's colour with a black outline and a hard shadow, its name under it, the selected node in a
-// blue ring, everything not linked to the selection dimmed (Obsidian's neighbour highlighting), claim labels only
+// blue ring, everything but the selected entity and its claims dimmed, claim labels only
 // around the selected entity, advertising claims linked by a dashed line, no particles on the links. Labels grow with
 // the zoom up to a set size and fade out when too small.
 
@@ -268,15 +268,13 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       const selectedNode = selected ? byId.get(selected) : undefined
       const focusEntity = selectedNode?.kind === "claim" ? selectedNode.entityId : selectedNode?.id
 
+      // Only the selected entity and its claims stay lit; every other node fades, the entities linked to it too: Tam
+      // Đảo is linked to most of a Topic about it, so keeping its neighbours lit dimmed almost nothing (owner,
+      // 2026-11-29).
       const focus = new Set<string>()
       if (focusEntity) {
         focus.add(focusEntity)
-        for (const l of fg.graphData().links as GraphLink[]) {
-          const a = end(l.source)?.id
-          const b = end(l.target)?.id
-          if (a === focusEntity && b) focus.add(b)
-          if (b === focusEntity && a) focus.add(a)
-        }
+        for (const n of nodes) if (n.kind === "claim" && n.entityId === focusEntity) focus.add(n.id)
       }
 
       // Only the selected entity's most backed claims are labelled: a place with dozens of claims would bury the graph
@@ -313,8 +311,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         })
         .linkColor((l: LinkObject) => {
           const gl = l as GraphLink
-          // A link that does not touch the selected entity fades with the nodes it joins (Figma screen 04).
-          if (focusEntity && end(gl.source)?.id !== focusEntity && end(gl.target)?.id !== focusEntity) return DIM_LINK
+          // Only the selected entity's claim links stay lit; the rest fade with the nodes they join (Figma screen 04).
+          if (focusEntity && !(gl.kind === "claim" && end(gl.target)?.id === focusEntity)) return DIM_LINK
           if (gl.kind === "claim") {
             const claim = end(gl.source)
             if (claim?.id === selected) return "#E8192C"
