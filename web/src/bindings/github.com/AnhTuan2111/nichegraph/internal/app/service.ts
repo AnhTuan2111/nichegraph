@@ -23,6 +23,13 @@ export function Ask(topicID: number, question: string): $CancellablePromise<void
 }
 
 /**
+ * DeleteGeminiKey removes the key from the keyring. A Run asked of the Gemini API afterwards fails with ErrNoGeminiKey.
+ */
+export function DeleteGeminiKey(): $CancellablePromise<void> {
+    return $Call.ByID(3283067102);
+}
+
+/**
  * DeleteTopic deletes a Topic and everything its Runs added; a Topic with a Run going is kept.
  */
 export function DeleteTopic(id: number): $CancellablePromise<void> {
@@ -58,6 +65,15 @@ export function ListTopics(): $CancellablePromise<$models.Topic[] | null> {
 }
 
 /**
+ * SaveGeminiKey checks the key with Google and keeps it in the system keyring when Google accepts it, as gh checks a
+ * pasted token before storing it (issue #4, "The key"). A refused key is not kept and comes back as Refused; any other
+ * failure, such as no keyring on the machine, is an error.
+ */
+export function SaveGeminiKey(key: string): $CancellablePromise<$models.GeminiKey> {
+    return $Call.ByID(294526948, key);
+}
+
+/**
  * SaveSettings saves the settings after checking each value.
  */
 export function SaveSettings($in: $models.Settings): $CancellablePromise<void> {
@@ -79,7 +95,7 @@ export function Settings(): $CancellablePromise<$models.Settings> {
 }
 
 /**
- * Setup finds Claude Code and Codex.
+ * Setup finds Claude Code and Codex and reads whether a Gemini API key is saved.
  */
 export function Setup(): $CancellablePromise<$models.Setup> {
     return $Call.ByID(3005260412);

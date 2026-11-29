@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AnhTuan2111/nichegraph/internal/keyring"
 	"github.com/AnhTuan2111/nichegraph/internal/nodetype"
 	"github.com/AnhTuan2111/nichegraph/internal/run"
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
@@ -34,6 +35,7 @@ type Emitter func(name string, data any)
 type Runs struct {
 	store      *store.Store
 	source     run.Source
+	keys       keyring.Keyring
 	newRuntime func(name string) (runtime.Runtime, error)
 	emit       Emitter
 	now        func() time.Time
@@ -47,21 +49,39 @@ type Runs struct {
 	onEmpty func()
 }
 
-// NewRuns returns the Runs of the app; ctx ends when the app quits.
-func NewRuns(ctx context.Context, st *store.Store, source run.Source, emit Emitter) *Runs {
+// NewRuns returns the Runs of the app; ctx ends when the app quits. keys holds the Gemini API key.
+func NewRuns(ctx context.Context, st *store.Store, source run.Source, emit Emitter, keys keyring.Keyring) *Runs {
 	return &Runs{
-		store: st, source: source, newRuntime: NewRuntime, emit: emit, now: time.Now, ctx: ctx,
-		going: map[int64]bool{},
+		store: st, source: source, keys: keys, emit: emit, now: time.Now, ctx: ctx,
+		newRuntime: func(name string) (runtime.Runtime, error) { return NewRuntime(name, keys) },
+		going:      map[int64]bool{},
 	}
 }
 
-// NewRuntime returns the Runtime the settings name.
-func NewRuntime(name string) (runtime.Runtime, error) {
+// GeminiKeyName is the name the Gemini API key is kept under in the keyring.
+const GeminiKeyName = "gemini-api"
+
+// ErrNoGeminiKey refuses the Gemini Runtime while no key is saved.
+var ErrNoGeminiKey = errors.New("no Gemini API key is saved")
+
+// NewRuntime returns the Runtime the settings name; the Gemini API takes its key from keys.
+func NewRuntime(name string, keys keyring.Keyring) (runtime.Runtime, error) {
 	switch name {
 	case "claude-code":
 		return runtime.ClaudeCode{Path: "claude"}, nil
 	case "codex":
 		return runtime.Codex{Path: "codex"}, nil
+	case "gemini-api":
+		key, err := keys.Get(GeminiKeyName)
+		if errors.Is(err, keyring.ErrNotFound) {
+			return nil, ErrNoGeminiKey
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("reading the Gemini API key: %w", err)
+		}
+
+		return runtime.Gemini{Key: key}, nil
 	default:
 		return nil, fmt.Errorf("runtime %q is not available", name)
 	}
@@ -188,11 +208,16 @@ type Service struct {
 	store *store.Store
 	runs  *Runs
 	setup func(ctx context.Context) Setup
+	// checkGeminiKey asks Google whether a key works; tests replace it.
+	checkGeminiKey func(ctx context.Context, key string) error
 }
 
 // NewService returns the window's operations.
 func NewService(st *store.Store, runs *Runs) *Service {
-	return &Service{store: st, runs: runs, setup: findTools}
+	return &Service{
+		store: st, runs: runs, setup: findTools,
+		checkGeminiKey: func(ctx context.Context, key string) error { return runtime.Gemini{Key: key}.CheckKey(ctx) },
+	}
 }
 
 // Topic is one Topic in the sidebar.

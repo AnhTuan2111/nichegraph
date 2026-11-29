@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -12,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AnhTuan2111/nichegraph/internal/keyring"
 	"github.com/AnhTuan2111/nichegraph/internal/run"
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
 	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
@@ -103,7 +106,7 @@ func newFixture(t *testing.T, rt runtime.Runtime) *fixture {
 		assert.True(t, ok)
 
 		f.events = append(f.events, e)
-	})
+	}, keyring.Memory{})
 	runs.newRuntime = func(string) (runtime.Runtime, error) { return rt, nil }
 
 	f.runs, f.service = runs, NewService(st, runs)
@@ -295,12 +298,65 @@ func TestSetupReportsTheTools(t *testing.T) {
 func TestNewRuntime(t *testing.T) {
 	t.Parallel()
 
-	rt, err := NewRuntime("codex")
+	keys := keyring.Memory{}
+
+	rt, err := NewRuntime("codex", keys)
 	require.NoError(t, err)
 	assert.Equal(t, "codex", rt.Name())
 
-	_, err = NewRuntime("gemini-api")
+	_, err = NewRuntime("gemini-api", keys)
+	require.ErrorIs(t, err, ErrNoGeminiKey)
+
+	require.NoError(t, keys.Set(GeminiKeyName, "AIza-test"))
+
+	rt, err = NewRuntime("gemini-api", keys)
+	require.NoError(t, err)
+	assert.Equal(t, runtime.Gemini{Key: "AIza-test"}, rt)
+}
+
+// A pasted key is kept only after Google accepts it, and the window sees only its last four characters (issue #4).
+func TestSaveGeminiKey(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, fakeRuntime{})
+	ctx := t.Context()
+	f.service.checkGeminiKey = func(_ context.Context, key string) error {
+		if key == "bad-key" {
+			return fmt.Errorf("%w (HTTP 401)", runtime.ErrKeyRefused)
+		}
+
+		return nil
+	}
+
+	got, err := f.service.SaveGeminiKey(ctx, "bad-key")
+	require.NoError(t, err)
+	assert.Equal(t, GeminiKey{Refused: true}, got)
+	assert.Equal(t, GeminiKey{}, f.service.Setup(ctx).Gemini)
+	require.Error(t, f.service.SaveSettings(ctx, Settings{Runtime: "gemini-api", Language: "vi"}))
+
+	got, err = f.service.SaveGeminiKey(ctx, "  AIzaSyExample3f9A \n")
+	require.NoError(t, err)
+	assert.Equal(t, GeminiKey{Saved: true, Last4: "3f9A"}, got)
+	assert.Equal(t, GeminiKey{Saved: true, Last4: "3f9A"}, f.service.Setup(ctx).Gemini)
+	require.NoError(t, f.service.SaveSettings(ctx, Settings{Runtime: "gemini-api", Language: "vi"}))
+
+	require.NoError(t, f.service.DeleteGeminiKey())
+	assert.Equal(t, GeminiKey{}, f.service.Setup(ctx).Gemini)
+
+	_, err = f.service.SaveGeminiKey(ctx, " ")
 	require.Error(t, err)
+}
+
+// A failure other than a refused key, such as Google being down, is an error and keeps nothing.
+func TestSaveGeminiKeyWhenTheCheckFails(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t, fakeRuntime{})
+	f.service.checkGeminiKey = func(context.Context, string) error { return errors.New("gemini answered 503") }
+
+	_, err := f.service.SaveGeminiKey(t.Context(), "AIzaSyExample3f9A")
+	require.Error(t, err)
+	assert.False(t, f.service.Setup(t.Context()).Gemini.Saved)
 }
 
 // A Run whose start the store refuses still tells the window it failed.

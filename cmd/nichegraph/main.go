@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/icons"
 
 	"github.com/AnhTuan2111/nichegraph/internal/app"
+	"github.com/AnhTuan2111/nichegraph/internal/keyring"
 	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
 	"github.com/AnhTuan2111/nichegraph/web"
@@ -83,7 +84,7 @@ func serve(ctx context.Context, st *store.Store) error {
 
 	emit := func(name string, data any) { wailsApp.Event.Emit(name, data) }
 	source := arcticshift.New(&http.Client{Timeout: sourceTimeout}, arcticshift.DefaultBaseURL)
-	runs := app.NewRuns(ctx, st, source, emit)
+	runs := app.NewRuns(ctx, st, source, emit, keyring.System{})
 
 	var window *application.WebviewWindow
 
