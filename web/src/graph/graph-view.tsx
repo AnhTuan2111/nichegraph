@@ -214,8 +214,10 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     })
 
 
-    const charge = fg.d3Force("charge") as unknown as { strength: (v: number) => void } | undefined
-    charge?.strength(-110)
+    // A Claim pushes the others away gently: clicking an Entity adds its Claims, and with an Entity's full charge they
+    // shoved the whole graph aside (owner, 2026-11-30: "bớt nhạy đi"; #29).
+    const charge = fg.d3Force("charge") as unknown as { strength: (f: (n: GraphNode) => number) => void } | undefined
+    charge?.strength((n) => (n.kind === "claim" ? -20 : -110))
     // Keeps icons and the labels under them from landing on one another (the draft's d3-force collide); the radius
     // makes room for a label as wide as a few icons.
     fg.d3Force("collide", forceCollide((n: GraphNode) => nodeSize(n) * 2.4))
@@ -225,6 +227,10 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
     fg.d3Force("y", forceY(0).strength(0.1))
     fg.d3Force("z", forceZ(0).strength(0.1))
     fg.cooldownTime(3500)
+    // More friction and a quicker cool-down than d3's defaults (0.4 and 0.0228, about 300 ticks), so a change settles
+    // in about 135 ticks with less swing; measured on the Tam Đảo Topic, the nodes already there move half as far when
+    // an Entity is clicked (#29).
+    fg.d3VelocityDecay(0.7).d3AlphaDecay(0.05)
     const link = fg.d3Force("link") as unknown as { distance: (f: (l: GraphLink) => number) => void } | undefined
     link?.distance((l) => (l.kind === "claim" ? 22 : 60))
 
