@@ -9,7 +9,7 @@ const buttonVariants = cva(
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-md text-sm whitespace-nowrap " +
     // Pressed, a button reacts at once and comes back on Apple's spring (#33): Default sinks into its shadow, the others
     // shrink a little, unless the system asks for reduced motion.
-    "transition-[background-color,color,box-shadow,opacity,transform,filter] duration-300 ease-spring " +
+    "transition-[background-color,color,box-shadow,opacity,transform,scale,translate,filter] duration-300 ease-spring " +
     "active:duration-75 disabled:pointer-events-none disabled:opacity-40",
   {
     variants: {
