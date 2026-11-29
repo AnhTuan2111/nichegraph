@@ -49,8 +49,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, fmt.Errorf("database path %q must be absolute", path)
 	}
 
-	existed, err := prepare(path)
-	if err != nil {
+	if err := prepare(path); err != nil {
 		return nil, err
 	}
 
@@ -66,12 +65,6 @@ func Open(ctx context.Context, path string) (*Store, error) {
 
 	if err := verify(ctx, conn); err != nil {
 		return nil, errors.Join(err, conn.Close())
-	}
-
-	if !existed {
-		if err := os.Chmod(path, 0o600); err != nil {
-			return nil, errors.Join(fmt.Errorf("securing the new database: %w", err), conn.Close())
-		}
 	}
 
 	if err := validatePrivateFile(path); err != nil {
@@ -123,31 +116,34 @@ func migrate(ctx context.Context, conn *sql.DB) error {
 	return nil
 }
 
-// prepare makes the directory private and validates an existing file.
-func prepare(path string) (bool, error) {
+// prepare makes sure path is a private regular file before the driver opens it. A missing file is created here with
+// 0600 and O_EXCL, so it is private from its first byte and an existing file is never overwritten; SQLite takes an
+// empty file as a new database and gives its -wal and -shm files the same permissions. Only a directory this function
+// creates is made 0700: a folder the person named, such as their Documents, keeps its own permissions.
+func prepare(path string) error {
 	info, err := os.Lstat(path)
 
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		dir := filepath.Dir(path)
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return false, fmt.Errorf("creating the database directory: %w", err)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return fmt.Errorf("creating the database directory: %w", err)
 		}
 
-		// The directory keeps the file private between its creation by the driver and the chmod in Open, so it is
-		// made private even when it already existed.
-		if err := os.Chmod(dir, 0o700); err != nil { //nolint:gosec // A directory needs the execute bit; 0700 is owner-only.
-			return false, fmt.Errorf("securing the database directory: %w", err)
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // The person chose the path.
+		if err != nil {
+			return fmt.Errorf("creating the database: %w", err)
 		}
 
-		return false, nil
+		if err := f.Close(); err != nil {
+			return fmt.Errorf("creating the database: %w", err)
+		}
 	case err != nil:
-		return false, fmt.Errorf("inspecting the database: %w", err)
+		return fmt.Errorf("inspecting the database: %w", err)
 	case !info.Mode().IsRegular():
-		return false, fmt.Errorf("database %q must be a regular file, not a link or directory", path)
+		return fmt.Errorf("database %q must be a regular file, not a link or directory", path)
 	}
 
-	return true, validatePrivateFile(path)
+	return validatePrivateFile(path)
 }
 
 func dsn(path string) string {
