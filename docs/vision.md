@@ -133,10 +133,12 @@ Agreed on 29 November 2026, for the hosted part ([research](research/2026-11-29-
   (`docs/specs/identity.md`). The same email arriving through Google is linked to the existing account only after the
   person confirms and proves they own it, Keycloak's first broker login flow. A new account must verify its email
   ([research](research/2026-11-29-one-person-many-sign-ins.md)) (owner, 2026-11-29).
-- **Topics stay on the person's machine for now.** Keeping them on the hub too was weighed: a graph with its links is
-  small to store, but the hub would then have to delete Reddit posts that were deleted on Reddit, and it could read
-  every person's questions. It waits until there is money to run it; then the machine and the hub each keep a full
-  copy, as every Git clone and GitHub do, so a person who loses every device gets their topics back (owner, 2026-11-29).
+- **Topics live on the person's machine, with an encrypted backup on the hub.** While the person is signed in, each
+  topic's snapshot is uploaded after every Run, encrypted on the machine, so the hub reads neither the questions nor
+  the graphs. A snapshot holds the graph, the claims' short text and the Reddit links, never a post's full text, so the
+  hub keeps no Reddit text it would have to delete. One snapshot per topic carries its history: each part of the graph
+  records the Run that added it ([#7](https://github.com/AnhTuan2111/nichegraph/issues/7), Backup and history; owner,
+  2026-11-29).
 
 ## Open questions
 
