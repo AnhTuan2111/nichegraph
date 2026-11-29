@@ -17,6 +17,10 @@ const BG = "#0A0A0F"
 const LABEL_MAX_PX = { entity: 18, claim: 15 }
 const LABEL_FADE_PX: [number, number] = [7, 10]
 const MAX_CLAIM_LABELS = 6
+// How much of a node, its label and its links is left when it is not linked to the selection (Figma screen 04: 15%).
+const DIM = 0.15
+// A link's colour at DIM over the background, since 3d-force-graph gives every link one opacity.
+const DIM_LINK = "#1B1B25"
 
 type GraphNode = Node & {
   x?: number
@@ -28,6 +32,9 @@ type GraphNode = Node & {
   __label?: THREE.Sprite
   __labelOn?: boolean
   __dim?: boolean
+  fx?: number
+  fy?: number
+  fz?: number
 }
 
 type GraphLink = Omit<Link, "source" | "target"> & {
@@ -232,7 +239,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         const h = (Math.min(natural, LABEL_MAX_PX[n.kind === "claim" ? "claim" : "entity"]) * d) / k
         label.scale.set(label.userData.aspect * h, h, 1)
         const [lo, hi] = LABEL_FADE_PX
-        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__dim ? 0.25 : 1)
+        const alpha = Math.max(0, Math.min(1, (natural - lo) / (hi - lo))) * (n.__dim ? DIM : 1)
         label.material.opacity = alpha
         label.visible = Boolean(n.__labelOn) && alpha > 0
       }
@@ -294,7 +301,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         n.__ring!.visible = isSelected
         if (n.kind === "claim") n.__labelOn = topClaims.has(n.id) || n.id === selected
         n.__dim = focusEntity ? !focus.has(n.id) : false
-        n.__icon.material.opacity = n.__dim ? 0.2 : 1
+        n.__icon.material.opacity = n.__dim ? DIM : 1
         n.__label!.material.depthTest = !isSelected
         n.__label!.renderOrder = isSelected ? 10 : 0
       }
@@ -306,6 +313,8 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
         })
         .linkColor((l: LinkObject) => {
           const gl = l as GraphLink
+          // A link that does not touch the selected entity fades with the nodes it joins (Figma screen 04).
+          if (focusEntity && end(gl.source)?.id !== focusEntity && end(gl.target)?.id !== focusEntity) return DIM_LINK
           if (gl.kind === "claim") {
             const claim = end(gl.source)
             if (claim?.id === selected) return "#E8192C"
@@ -318,6 +327,20 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
           const gl = l as GraphLink
           return gl.kind === "claim" && end(gl.source)?.id === selected ? 0.6 : 0
         })
+
+      // The selected entity is pinned where it is, so it stays in the middle of the view while its claims bloom and the
+      // layout moves around it (d3-force's fixed positions, fx/fy/fz, as 3d-force-graph's fix-dragged-nodes example
+      // pins a node); the one pinned before is let go.
+      for (const n of nodes) {
+        const pin = n.id === focusEntity
+        if (pin && n.fx === undefined) {
+          n.fx = n.x
+          n.fy = n.y
+          n.fz = n.z
+        } else if (!pin && n.fx !== undefined) {
+          n.fx = n.fy = n.fz = undefined
+        }
+      }
 
       return selectedNode
     }
@@ -371,7 +394,7 @@ function GraphView({ graph, hiddenTypes, selected, expanded, adLabel, onSelect }
       ring.scale.set(size * 1.45, size * 1.45, 1)
       ring.visible = styled.current.ringed.has(n.id)
       n.__dim = styled.current.focus ? !styled.current.focus.has(n.id) : false
-      icon.material.opacity = n.__dim ? 0.2 : 1
+      icon.material.opacity = n.__dim ? DIM : 1
       group.add(ring)
       const isClaim = n.kind === "claim"
       const text = isClaim ? `${n.name} · ${n.ad ? state.current.adLabel : n.authors}` : n.name
