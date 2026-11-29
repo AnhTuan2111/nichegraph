@@ -7,6 +7,7 @@ package keyring
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -17,6 +18,10 @@ const service = "nichegraph"
 
 // timeout bounds each call, as gh bounds its own.
 const timeout = 60 * time.Second
+
+// writes keeps Set and Delete in the order they were asked: a call that timed out still finishes in its goroutine, and
+// holding the lock there makes a later Set wait for it rather than be overwritten by it (CodeRabbit on #26).
+var writes sync.Mutex
 
 // ErrNotFound is returned by Get when no secret of that name is kept.
 var ErrNotFound = errors.New("no secret of that name in the keyring")
@@ -43,14 +48,24 @@ func (System) Get(name string) (string, error) {
 
 // Set implements Keyring.
 func (System) Set(name, secret string) error {
-	_, err := within(func() (string, error) { return "", keyring.Set(service, name, secret) })
+	_, err := within(func() (string, error) {
+		writes.Lock()
+		defer writes.Unlock()
+
+		return "", keyring.Set(service, name, secret)
+	})
 
 	return err
 }
 
 // Delete implements Keyring; deleting a secret that is not kept is not an error.
 func (System) Delete(name string) error {
-	_, err := within(func() (string, error) { return "", keyring.Delete(service, name) })
+	_, err := within(func() (string, error) {
+		writes.Lock()
+		defer writes.Unlock()
+
+		return "", keyring.Delete(service, name)
+	})
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}

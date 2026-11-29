@@ -208,6 +208,9 @@ function GeminiBlock({
             <form onSubmit={save} className="flex h-[41px] items-center gap-3 rounded-md border bg-background pr-1.5 pl-4">
               <input
                 type="password"
+                // Locked while the key is checked, so the answer for one key never empties another typed meanwhile
+                // (CodeRabbit on #26).
+                disabled={busy}
                 autoComplete="off"
                 spellCheck={false}
                 aria-label={t.keyPlaceholder}
@@ -217,7 +220,7 @@ function GeminiBlock({
                   setKey(e.target.value)
                   setRefused(false)
                 }}
-                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground disabled:opacity-60"
               />
               <Button type="submit" variant="outline" disabled={busy || !key.trim()}>
                 {t.saveKey}

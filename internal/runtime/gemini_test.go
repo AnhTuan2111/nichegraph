@@ -13,6 +13,26 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// completed is an Interaction as Google returns it over REST: the question as a user_input step, then the answer in a
+// model_output step, here split in two text items as the SDK's tests do.
+func completed(answer string) []byte {
+	half := len(answer) / 2
+	text := func(s string) map[string]string { return map[string]string{"type": "text", "text": s} }
+	out, err := json.Marshal(map[string]any{
+		"status": "completed",
+		"steps": []any{
+			map[string]any{"type": "user_input", "content": []any{text("the prompt")}},
+			map[string]any{"type": "thought", "signature": "sig"},
+			map[string]any{"type": "model_output", "content": []any{text(answer[:half]), text(answer[half:])}},
+		},
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return out
+}
+
 // gemini returns a Gemini Runtime pointed at a test server that answers with handler.
 func gemini(t *testing.T, handler http.HandlerFunc) Gemini {
 	t.Helper()
@@ -37,9 +57,7 @@ func TestGeminiSendsTheSchemaAndReadsOutputText(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		assert.NoError(t, json.Unmarshal(body, &got))
 
-		answer := `{"subreddits":["VietNam"],"queries":["Tam Đảo"]}`
-		out, _ := json.Marshal(map[string]string{"status": "completed", "output_text": answer})
-		_, _ = w.Write(out)
+		_, _ = w.Write(completed(`{"subreddits":["VietNam"],"queries":["Tam Đảo"]}`))
 	})
 
 	plan, err := Plan(t.Context(), rt, "Homestay nào ở Tam Đảo rẻ?")
@@ -69,7 +87,7 @@ func TestGeminiRetriesARateLimitThenAnswers(t *testing.T) {
 			return
 		}
 
-		_, _ = w.Write([]byte(`{"status":"completed","output_text":"{}"}`))
+		_, _ = w.Write(completed(`{}`))
 	})
 
 	answer, err := rt.Run(t.Context(), "p", []byte(`{}`))

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -22,9 +23,15 @@ const geminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"
 // interactions/internal/hooks/google_genai_auth.go).
 const geminiRevision = "2026-05-20"
 
+// geminiTimeout bounds one request when no Client is given, so a reply that stalls halfway fails the call instead of
+// keeping the Run going until the app quits (CodeRabbit on #26); main gives Arctic Shift's client a timeout the same way.
+const geminiTimeout = 5 * time.Minute
+
 // geminiAttempts bounds the tries of one call that Google answers with a rate limit or an overload, as Arctic Shift's
 // retries are bounded (internal/source/arcticshift).
 const geminiAttempts = 4
+
+var defaultGeminiClient = &http.Client{Timeout: geminiTimeout}
 
 // ErrKeyRefused is returned when Google does not accept the Gemini API key (Figma 06c, "Key không dùng được").
 var ErrKeyRefused = errors.New("the Gemini API key was refused")
@@ -37,7 +44,7 @@ type Gemini struct {
 	Key string
 	// BaseURL replaces the Gemini API in tests.
 	BaseURL string
-	// Client is the HTTP client; nil means http.DefaultClient.
+	// Client is the HTTP client; nil means one with geminiTimeout.
 	Client *http.Client
 	// Backoff is the wait before the second try; it doubles each try. Zero means two seconds.
 	Backoff time.Duration
@@ -186,20 +193,59 @@ func (g Gemini) interact(ctx context.Context, body []byte) ([]byte, bool, error)
 		return nil, retry, err
 	}
 
-	var out struct {
-		Status     string  `json:"status"`
-		OutputText *string `json:"output_text"`
-	}
-
+	var out geminiInteraction
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, false, fmt.Errorf("%w: Gemini's answer is not JSON: %w", ErrInvalidAnswer, err)
 	}
 
-	if out.Status != "completed" || out.OutputText == nil {
+	text := out.text()
+	if out.Status != "completed" || text == "" {
 		return nil, false, fmt.Errorf("%w: Gemini ended with status %q and no text", ErrInvalidAnswer, out.Status)
 	}
 
-	return []byte(*out.OutputText), false, nil
+	return []byte(text), false, nil
+}
+
+// geminiInteraction is the part of an Interaction the Runtime reads. The answer is in `steps`: the official SDK's
+// `output_text` is not sent by Google but built by the SDK after decoding (`interaction.go`: "this is added by the
+// SDK"), CodeRabbit on #26.
+type geminiInteraction struct {
+	Status string `json:"status"`
+	Steps  []struct {
+		Type    string `json:"type"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"steps"`
+}
+
+// text joins the text of the model_output steps after the last user_input step, as the SDK's outputTextFromSteps
+// does for a call without tools (interactions/models/interactions/interaction_outputs.go).
+func (i geminiInteraction) text() string {
+	start := 0
+
+	for idx, s := range i.Steps {
+		if s.Type == "user_input" {
+			start = idx + 1
+		}
+	}
+
+	var sb strings.Builder
+
+	for _, s := range i.Steps[start:] {
+		if s.Type != "model_output" {
+			continue
+		}
+
+		for _, c := range s.Content {
+			if c.Type == "text" {
+				sb.WriteString(c.Text)
+			}
+		}
+	}
+
+	return sb.String()
 }
 
 // CheckKey asks Google about the model with the key, as gh checks a pasted token before storing it; a key Google does
@@ -246,5 +292,5 @@ func (g Gemini) client() *http.Client {
 		return g.Client
 	}
 
-	return http.DefaultClient
+	return defaultGeminiClient
 }
