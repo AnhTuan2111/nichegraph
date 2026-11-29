@@ -1,0 +1,149 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "@fontsource/unbounded/600.css";
+
+/*
+ * Tokens are the Figma variables of the file NicheGraph (collections Theme and Icon palette), named as
+ * docs/design-system.md says: each Figma variable's Web code syntax is the CSS variable below. The Theme collection has
+ * one mode, dark. Fonts are the ones the Figma text styles use: Be Vietnam Pro for text, Space Grotesk Bold for
+ * headings, Unbounded SemiBold for the wordmark.
+ */
+:root {
+  color-scheme: dark;
+
+  --background: #0a0a0f;
+  --foreground: #f5f5f7;
+  --card: #14141d;
+  --card-foreground: var(--foreground);
+  --popover: #1c1c28;
+  --popover-foreground: var(--foreground);
+  --primary: #e8192c;
+  --primary-foreground: #ffffff;
+  --secondary: #1f5bff;
+  --secondary-foreground: #ffffff;
+  --muted: #1c1c28;
+  --muted-foreground: #9a9ab0;
+  --accent: #1a2450;
+  --accent-foreground: var(--foreground);
+  --destructive: #ff5c6c;
+  --border: #2a2a3a;
+  --input: var(--border);
+  --ring: var(--secondary);
+  --chart-1: var(--primary);
+  --chart-2: var(--secondary);
+  --chart-3: #7fa6ff;
+  --chart-4: var(--foreground);
+  --radius: 6px;
+
+  --icon-red: #e8192c;
+  --icon-blue: #1f5bff;
+  --icon-sky: #7fa6ff;
+  --icon-white: #f5f5f7;
+  --icon-grey: #9a9ab0;
+  --icon-magenta: #ff3d9a;
+  --icon-violet: #8b5cff;
+  --icon-cyan: #22c7e8;
+  --icon-teal: #1fbf9f;
+  --icon-lime: #a6e22e;
+  --icon-yellow: #ffd23f;
+  --icon-orange: #ff7a1a;
+  --icon-brown: #c08552;
+}
+
+@theme inline {
+  --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
+  --font-heading: "Space Grotesk", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-brand: "Unbounded", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+
+  --color-icon-red: var(--icon-red);
+  --color-icon-blue: var(--icon-blue);
+  --color-icon-sky: var(--icon-sky);
+  --color-icon-white: var(--icon-white);
+  --color-icon-grey: var(--icon-grey);
+  --color-icon-magenta: var(--icon-magenta);
+  --color-icon-violet: var(--icon-violet);
+  --color-icon-cyan: var(--icon-cyan);
+  --color-icon-teal: var(--icon-teal);
+  --color-icon-lime: var(--icon-lime);
+  --color-icon-yellow: var(--icon-yellow);
+  --color-icon-orange: var(--icon-orange);
+  --color-icon-brown: var(--icon-brown);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+
+  /* The hard offset shadows of the Figma buttons and icons: no blur, shifted right and down. */
+  --shadow-offset: 3px 3px 0 0 var(--secondary);
+  --shadow-offset-sm: 1.5px 1.5px 0 0 var(--secondary);
+  --shadow-offset-primary: 2px 2px 0 0 var(--primary);
+  --shadow-offset-card: 4px 4px 0 0 var(--primary);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    overflow: hidden;
+  }
+
+  /* The web view's own controls follow the app's look (owner, 2026-11-28). */
+  ::selection {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--muted-foreground);
+  }
+}

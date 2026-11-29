@@ -212,12 +212,15 @@ type Run struct {
 	FinishedAt int64  `json:"finishedAt"`
 }
 
-// TopicDetail is a Topic with its Runs, newest first, and whether one is going.
+// TopicDetail is a Topic with its Runs, newest first, whether one is going, and how many Posts and Authors it holds
+// (the header of screen 04).
 type TopicDetail struct {
 	Topic
 
-	Runs  []Run `json:"runs"`
-	Going bool  `json:"going"`
+	Runs    []Run `json:"runs"`
+	Going   bool  `json:"going"`
+	Posts   int64 `json:"posts"`
+	Authors int64 `json:"authors"`
 }
 
 // ListTopics returns the sidebar's Topics, newest first.
@@ -271,9 +274,14 @@ func (s *Service) GetTopic(ctx context.Context, id int64) (TopicDetail, error) {
 		return TopicDetail{}, fmt.Errorf("listing runs: %w", err)
 	}
 
+	counts, err := s.store.TopicCounts(ctx, id)
+	if err != nil {
+		return TopicDetail{}, fmt.Errorf("counting posts: %w", err)
+	}
+
 	detail := TopicDetail{
 		Topic: Topic{ID: t.ID, Title: t.Title, CreatedAt: t.CreatedAt}, Runs: make([]Run, 0, len(rows)),
-		Going: s.runs.isGoing(id),
+		Going: s.runs.isGoing(id), Posts: counts.Posts, Authors: counts.Authors,
 	}
 
 	for _, r := range rows {
@@ -336,18 +344,28 @@ func (s *Service) Ask(ctx context.Context, topicID int64, question string) error
 
 // Node is one Entity of the graph, with the number of Posts it rests on.
 type Node struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
+	// ID is unique across both kinds: "e<id>" for an Entity, "c<id>" for a Claim.
+	ID string `json:"id"`
+	// Kind is "entity" or "claim"; Ref is its id in the store.
+	Kind string `json:"kind"`
+	Ref  int64  `json:"ref"`
+	Name string `json:"name"`
+	// Type is the Entity's type; a Claim's is "claim".
 	Type        string `json:"type"`
 	Icon        string `json:"icon"`
 	Description string `json:"description"`
-	Posts       int64  `json:"posts"`
+	// Posts is how many Posts an Entity rests on; Authors how many people back a Claim.
+	Posts   int64 `json:"posts"`
+	Authors int64 `json:"authors"`
+	// Ad marks a Claim whose every Post is flagged as advertising.
+	Ad bool `json:"ad"`
 }
 
-// Link is one Relationship of the graph.
+// Link is one edge of the graph: a Relationship between two Entities, or a Claim to its Entity.
 type Link struct {
-	Source      int64  `json:"source"`
-	Target      int64  `json:"target"`
+	Source      string `json:"source"`
+	Target      string `json:"target"`
+	Kind        string `json:"kind"`
 	Description string `json:"description"`
 }
 
@@ -357,28 +375,61 @@ type Graph struct {
 	Links []Link `json:"links"`
 }
 
-// Graph returns a Topic's graph.
+func entityNode(id int64) string { return fmt.Sprintf("e%d", id) }
+
+// Graph returns a Topic's graph: its Entities and Relationships, and its Claims hung on their Entity (screen 04).
 func (s *Service) Graph(ctx context.Context, topicID int64) (Graph, error) {
-	nodes, err := s.store.GraphNodes(ctx, topicID)
+	var (
+		entities []db.GraphNodesRow
+		claims   []db.GraphClaimsRow
+		links    []db.Relationship
+	)
+
+	// One transaction, so a Run storing a batch in between cannot give a Claim whose Entity is missing (CodeRabbit on
+	// #17).
+	err := s.store.Tx(ctx, func(q *db.Queries) error {
+		var err error
+
+		if entities, err = q.GraphNodes(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's entities: %w", err)
+		}
+
+		if claims, err = q.GraphClaims(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's claims: %w", err)
+		}
+
+		if links, err = q.ListRelationships(ctx, topicID); err != nil {
+			return fmt.Errorf("reading the graph's links: %w", err)
+		}
+
+		return nil
+	})
 	if err != nil {
-		return Graph{}, fmt.Errorf("reading the graph's nodes: %w", err)
+		return Graph{}, err
 	}
 
-	links, err := s.store.ListRelationships(ctx, topicID)
-	if err != nil {
-		return Graph{}, fmt.Errorf("reading the graph's links: %w", err)
-	}
+	g := Graph{Nodes: make([]Node, 0, len(entities)+len(claims)), Links: make([]Link, 0, len(links)+len(claims))}
 
-	g := Graph{Nodes: make([]Node, 0, len(nodes)), Links: make([]Link, 0, len(links))}
-
-	for _, n := range nodes {
+	for _, n := range entities {
 		g.Nodes = append(g.Nodes, Node{
-			ID: n.ID, Name: n.Name, Type: n.Type, Icon: n.Icon, Description: n.Description, Posts: n.Posts,
+			ID: entityNode(n.ID), Kind: "entity", Ref: n.ID, Name: n.Name, Type: n.Type, Icon: n.Icon,
+			Description: n.Description, Posts: n.Posts,
 		})
 	}
 
+	for _, c := range claims {
+		id := fmt.Sprintf("c%d", c.ID)
+		g.Nodes = append(g.Nodes, Node{
+			ID: id, Kind: "claim", Ref: c.ID, Name: c.Text, Type: "claim", Authors: c.Authors, Ad: c.AllAds == 1,
+		})
+		g.Links = append(g.Links, Link{Source: id, Target: entityNode(c.EntityID), Kind: "claim"})
+	}
+
 	for _, l := range links {
-		g.Links = append(g.Links, Link{Source: l.SourceID, Target: l.TargetID, Description: l.Description})
+		g.Links = append(g.Links, Link{
+			Source: entityNode(l.SourceID), Target: entityNode(l.TargetID), Kind: "relationship",
+			Description: l.Description,
+		})
 	}
 
 	return g, nil
@@ -386,9 +437,11 @@ func (s *Service) Graph(ctx context.Context, topicID int64) (Graph, error) {
 
 // Claim is a Claim about an Entity, its distinct Authors and the Posts behind it.
 type Claim struct {
-	ID      int64    `json:"id"`
-	Text    string   `json:"text"`
-	Authors int64    `json:"authors"`
+	ID      int64  `json:"id"`
+	Text    string `json:"text"`
+	Authors int64  `json:"authors"`
+	// Ad marks a Claim whose every Post is flagged as advertising.
+	Ad      bool     `json:"ad"`
 	PostIDs []string `json:"postIds"`
 }
 
@@ -403,12 +456,19 @@ type Post struct {
 	Ad       bool   `json:"ad"`
 }
 
-// EntityDetail is what the node panel shows.
+// EntityDetail is what the node panel shows (screen 04): the Entity, how many people mention it, how many Posts it
+// rests on and when the newest was written, its Claims, and the Posts behind it.
 type EntityDetail struct {
-	Node
-
-	Claims []Claim `json:"claims"`
-	Posts  []Post  `json:"posts"`
+	ID          int64   `json:"id"`
+	Name        string  `json:"name"`
+	Type        string  `json:"type"`
+	Icon        string  `json:"icon"`
+	Description string  `json:"description"`
+	Authors     int64   `json:"authors"`
+	PostCount   int64   `json:"postCount"`
+	Newest      int64   `json:"newest"`
+	Claims      []Claim `json:"claims"`
+	Posts       []Post  `json:"posts"`
 }
 
 // Entity returns an Entity with its Claims and Posts.
@@ -429,24 +489,28 @@ func (s *Service) Entity(ctx context.Context, id int64) (EntityDetail, error) {
 	}
 
 	d := EntityDetail{
-		Node: Node{
-			ID: e.ID, Name: e.Name, Type: e.Type, Icon: e.Icon, Description: e.Description, Posts: int64(len(posts)),
-		},
+		ID: e.ID, Name: e.Name, Type: e.Type, Icon: e.Icon, Description: e.Description, PostCount: int64(len(posts)),
 		Claims: make([]Claim, 0, len(claims)), Posts: make([]Post, 0, len(posts)),
 	}
 
 	for _, c := range claims {
 		d.Claims = append(d.Claims, Claim{
-			ID: c.ID, Text: c.Text, Authors: c.Authors, PostIDs: strings.Split(c.PostIds, ","),
+			ID: c.ID, Text: c.Text, Authors: c.Authors, Ad: c.AllAds == 1, PostIDs: strings.Split(c.PostIds, ","),
 		})
 	}
 
+	authors := map[string]bool{}
+
 	for _, p := range posts {
+		authors[p.Author] = true
+		d.Newest = max(d.Newest, p.PostedAt)
 		d.Posts = append(d.Posts, Post{
 			ID: p.RedditID, ParentID: p.ParentRedditID.String, Author: p.Author, Text: p.Text, Link: p.Link,
 			PostedAt: p.PostedAt, Ad: p.IsAd == 1,
 		})
 	}
+
+	d.Authors = int64(len(authors))
 
 	return d, nil
 }

@@ -16,7 +16,19 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 - `internal/app`: what the window calls, as one Wails service: the Topics, starting a Topic from its first question,
   asking another question, deleting a Topic, the graph, an Entity's Claims and Posts, a Run's searches, which agent
   CLIs are installed, and the settings (Runtime, language). Runs go in the background, one per Topic, and their
-  progress reaches the window as the Wails event `run`.
+  progress reaches the window as the Wails event `run`. Besides each Entity, the graph it returns hangs each Claim on
+  its Entity as a node of its own.
+- `web/`: the window's front end, React 19, Vite, TypeScript, Tailwind 4 with shadcn/ui's tokens, built with pnpm into
+  `web/dist` and embedded in the binary. The colours are the Figma variables (`docs/design-system.md`), the fonts the
+  Figma text styles' (Be Vietnam Pro, Space Grotesk, Unbounded), the icons Phosphor's fill weight. It calls Go only
+  through `web/src/data/api.ts`, over the TypeScript bindings `wails3 generate bindings` writes into
+  `web/src/bindings` (committed). Screens: the first start, a new Topic, a Topic with its graph, node panel and Runs
+  menu, and Settings, in Vietnamese or English. The graph is 3d-force-graph drawn as the approved draft: a type's
+  Phosphor icon in an `--icon-*` colour with a black outline and a hard shadow, the selection ringed, the rest
+  dimmed. Claims are left out of the graph's data except around the selected Entity, or all of them when the "Ý kiến"
+  chip is on, as 3d-force-graph's expandable-nodes example prunes collapsed nodes; six of them are labelled. A collide
+  force and a weak pull to the centre keep nodes apart and unlinked ones near, and the first view frames the linked
+  nodes.
 - `internal/store`: the local database, one SQLite file through `modernc.org/sqlite` (pure Go, no cgo). One
   connection, WAL, `synchronous=FULL`, foreign keys on, pragmas read back after opening; a new file is created 0600
   before SQLite opens it, a folder made for it is 0700 while an existing folder keeps its permissions, and on Unix an
@@ -73,5 +85,6 @@ distinct Authors behind it. Times are Unix milliseconds. What is kept of Posts, 
 
 CI (`.github/workflows/ci.yml`) runs on pull requests and on `main`, and skips a change of documentation alone:
 gofmt, `go mod tidy`, `go vet`, golangci-lint (`.golangci.yml`), the sqlc output, govulncheck, `go test` and
-`go test -race`. The tools are pinned in `tools/ci/go.mod`. Dependabot (`.github/dependabot.yml`) updates Go modules
-and GitHub Actions weekly. CodeRabbit (`.coderabbit.yaml`) reviews pull requests once its GitHub App is installed.
+`go test -race`, the Wails bindings, and the front end's lint, type check and build. The tools are pinned in
+`tools/ci/go.mod`. Dependabot (`.github/dependabot.yml`) updates Go modules, the front end's packages and GitHub Actions
+weekly. CodeRabbit (`.coderabbit.yaml`) reviews pull requests once its GitHub App is installed.
