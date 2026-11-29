@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 
 import { AppSidebar } from "@/components/app-sidebar"
-import { Composer, runtimeName, type RuntimeID } from "@/components/composer"
+import { Composer, runtimeName, runtimeReady, type RuntimeID } from "@/components/composer"
 import { advance, emptyProgress, type Progress } from "@/components/runs-menu"
 import { Button } from "@/components/ui/button"
 import * as api from "@/data/api"
@@ -30,8 +30,8 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
     void api.settings().then(setSettings)
     void api.setup().then((s) => {
       setSetup(s)
-      // Screen 01 First run when no agent CLI is found on the machine.
-      if (!s.claudeCode.found && !s.codex.found) setView({ kind: "first-run" })
+      // Screen 01 First run when no agent CLI is found on the machine and no Gemini API key is saved.
+      if (!s.claudeCode.found && !s.codex.found && !s.gemini.saved) setView({ kind: "first-run" })
     })
   }, [refreshTopics])
 
@@ -150,13 +150,14 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
               chosenLabel={view.kind === "first-run" ? t.chosen : t.inUse}
               onChoose={chooseRuntime}
               onCheck={checkAgain}
+              onError={setError}
             />
             {view.kind === "first-run" ? (
-              // The button starts the Runtime the settings hold, so it is on only when that one is installed; "Dùng
-              // Codex" in its block changes which one (CodeRabbit on #17).
+              // The button starts the Runtime the settings hold, so it is on only when that one is installed, or for the
+              // Gemini API has a key; "Dùng Codex" in its block changes which one (CodeRabbit on #17).
               <Button
                 className="w-fit"
-                disabled={!(settings.runtime === "codex" ? setup?.codex.found : setup?.claudeCode.found)}
+                disabled={!setup || !runtimeReady(settings.runtime, setup)}
                 onClick={() => setView({ kind: "new" })}
               >
                 {t.startWith(runtimeName(settings.runtime))}

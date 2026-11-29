@@ -9,6 +9,7 @@ export {
 export type {
     Claim,
     EntityDetail,
+    GeminiKey,
     Graph,
     Link,
     Node,

@@ -37,6 +37,16 @@ export interface EntityDetail {
 }
 
 /**
+ * GeminiKey is the state of the Gemini API block (Figma 06, 06b, 06c): whether a key is saved and its last four
+ * characters, the only part the window shows; Refused says Google did not accept the key just pasted.
+ */
+export interface GeminiKey {
+    "saved": boolean;
+    "last4": string;
+    "refused": boolean;
+}
+
+/**
  * Graph is a Topic's graph in the shape 3d-force-graph reads.
  */
 export interface Graph {
@@ -139,7 +149,7 @@ export interface Search {
  */
 export interface Settings {
     /**
-     * Runtime is "claude-code" or "codex"; the Gemini API comes with its Runtime (#4).
+     * Runtime is "claude-code", "codex" or "gemini-api"; the Gemini API needs a saved key.
      */
     "runtime": string;
 
@@ -150,12 +160,13 @@ export interface Settings {
 }
 
 /**
- * Setup is which agent CLIs the machine has. Whether one is signed in is learned on its first call, since checking
- * beforehand would cost a model call each time the app opens (issue #6).
+ * Setup is which agent CLIs the machine has and whether a Gemini API key is saved. Whether a CLI is signed in is
+ * learned on its first call, since checking beforehand would cost a model call each time the app opens (issue #6).
  */
 export interface Setup {
     "claudeCode": Tool;
     "codex": Tool;
+    "gemini": GeminiKey;
 }
 
 /**

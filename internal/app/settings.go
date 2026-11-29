@@ -2,17 +2,19 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/AnhTuan2111/nichegraph/internal/runtime"
 	"github.com/AnhTuan2111/nichegraph/internal/store/db"
 )
 
 // Settings are what the Settings screen changes.
 type Settings struct {
-	// Runtime is "claude-code" or "codex"; the Gemini API comes with its Runtime (#4).
+	// Runtime is "claude-code", "codex" or "gemini-api"; the Gemini API needs a saved key.
 	Runtime string `json:"runtime"`
 	// Language is the interface's language, "vi" or "en".
 	Language string `json:"language"`
@@ -44,7 +46,7 @@ func (s *Service) Settings(ctx context.Context) (Settings, error) {
 
 // SaveSettings saves the settings after checking each value.
 func (s *Service) SaveSettings(ctx context.Context, in Settings) error {
-	if _, err := NewRuntime(in.Runtime); err != nil {
+	if _, err := NewRuntime(in.Runtime, s.runs.keys); err != nil {
 		return err
 	}
 
@@ -75,16 +77,76 @@ type Tool struct {
 	Version string `json:"version"`
 }
 
-// Setup is which agent CLIs the machine has. Whether one is signed in is learned on its first call, since checking
-// beforehand would cost a model call each time the app opens (issue #6).
+// Setup is which agent CLIs the machine has and whether a Gemini API key is saved. Whether a CLI is signed in is
+// learned on its first call, since checking beforehand would cost a model call each time the app opens (issue #6).
 type Setup struct {
-	ClaudeCode Tool `json:"claudeCode"`
-	Codex      Tool `json:"codex"`
+	ClaudeCode Tool      `json:"claudeCode"`
+	Codex      Tool      `json:"codex"`
+	Gemini     GeminiKey `json:"gemini"`
 }
 
-// Setup finds Claude Code and Codex.
+// GeminiKey is the state of the Gemini API block (Figma 06, 06b, 06c): whether a key is saved and its last four
+// characters, the only part the window shows; Refused says Google did not accept the key just pasted.
+type GeminiKey struct {
+	Saved   bool   `json:"saved"`
+	Last4   string `json:"last4"`
+	Refused bool   `json:"refused"`
+}
+
+// Setup finds Claude Code and Codex and reads whether a Gemini API key is saved.
 func (s *Service) Setup(ctx context.Context) Setup {
-	return s.setup(ctx)
+	out := s.setup(ctx)
+	out.Gemini = s.geminiKey()
+
+	return out
+}
+
+func (s *Service) geminiKey() GeminiKey {
+	key, err := s.runs.keys.Get(GeminiKeyName)
+	if err != nil || key == "" {
+		return GeminiKey{}
+	}
+
+	return GeminiKey{Saved: true, Last4: last4(key)}
+}
+
+func last4(key string) string {
+	r := []rune(key)
+
+	return string(r[max(0, len(r)-4):])
+}
+
+// SaveGeminiKey checks the key with Google and keeps it in the system keyring when Google accepts it, as gh checks a
+// pasted token before storing it (issue #4, "The key"). A refused key is not kept and comes back as Refused; any other
+// failure, such as no keyring on the machine, is an error.
+func (s *Service) SaveGeminiKey(ctx context.Context, key string) (GeminiKey, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return GeminiKey{}, errors.New("the key is empty")
+	}
+
+	if err := s.checkGeminiKey(ctx, key); err != nil {
+		if errors.Is(err, runtime.ErrKeyRefused) {
+			return GeminiKey{Refused: true}, nil
+		}
+
+		return GeminiKey{}, fmt.Errorf("checking the key: %w", err)
+	}
+
+	if err := s.runs.keys.Set(GeminiKeyName, key); err != nil {
+		return GeminiKey{}, fmt.Errorf("saving the key: %w", err)
+	}
+
+	return GeminiKey{Saved: true, Last4: last4(key)}, nil
+}
+
+// DeleteGeminiKey removes the key from the keyring. A Run asked of the Gemini API afterwards fails with ErrNoGeminiKey.
+func (s *Service) DeleteGeminiKey() error {
+	if err := s.runs.keys.Delete(GeminiKeyName); err != nil {
+		return fmt.Errorf("deleting the key: %w", err)
+	}
+
+	return nil
 }
 
 // versionTimeout bounds `<cli> --version`, which some CLIs answer slowly on their first run.
