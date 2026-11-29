@@ -250,6 +250,26 @@ func TestSecondRunSkipsKnownPostsAndMergesEntities(t *testing.T) {
 	require.Len(t, entities, 2)
 	assert.Equal(t, first, entities[0].RunID, "a merged entity keeps the run that added it")
 
+	// A later batch that uses a known type without listing it still gives the type's icon.
+	f.source.searches["VietNam|Tam Dao"] = []arcticshift.Post{post("t3_d", "author4", "Sapa")}
+	f.rt.extract = func(posts []runtime.PostInput) map[string]any {
+		return map[string]any{
+			"types": []any{},
+			"entities": []map[string]any{
+				{"name": "Sapa", "type": "place", "description": "", "post_ids": []string{posts[0].ID}},
+			},
+			"relationships": []any{}, "claims": []any{},
+		}
+	}
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q3")
+	require.NoError(t, err)
+
+	entities, err = f.store.ListEntities(t.Context(), f.topicID)
+	require.NoError(t, err)
+	require.Len(t, entities, 3)
+	assert.Equal(t, "map-pin", entities[2].Icon)
+
 	claims, err := f.store.ListClaims(t.Context(), f.topicID)
 	require.NoError(t, err)
 	require.Len(t, claims, 1)

@@ -379,9 +379,20 @@ func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Pos
 		w.stored++
 	}
 
+	// A type keeps the icon it was first given: the model names a type's icon only in the batch where it lists the
+	// type, so a later batch may use the type without it (seen in the first real Run, 2026-11-29).
 	icons := map[string]string{}
+
+	for _, e := range existing {
+		if icons[e.Type] == "" {
+			icons[e.Type] = e.Icon
+		}
+	}
+
 	for _, t := range result.Types {
-		icons[t.Name] = t.Icon
+		if icons[t.Name] == "" {
+			icons[t.Name] = t.Icon
+		}
 	}
 
 	// entities maps a normalised name to the Entity's id, the Topic's first, then the batch's.
