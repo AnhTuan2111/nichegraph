@@ -48,7 +48,9 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
   answer against the schema (`santhosh-tekuri/jsonschema`). Three Runtimes exist: Claude Code (`claude -p` with the
   schema, the prompt on stdin, the person's own settings, MCP servers and skills left out), Codex (`codex exec
-  --output-schema`, read-only sandbox, in a temporary folder) and the Gemini API (one `POST /v1beta/interactions` to
+  --output-schema`, read-only sandbox, in a temporary folder, with web search and every feature that gives the model
+  a tool turned off: Reddit text is in the prompt, and Codex then lists no tool that reads a file, opens a page or acts
+  in the person's ChatGPT apps) and the Gemini API (one `POST /v1beta/interactions` to
   `gemini-3.8-flash` over `net/http` with the person's key, the schema as `response_format` and `store: false`, each
   request bounded by five minutes, the answer joined from the `model_output` steps; a rate
   limit or an overload is retried after 2, 4 and 8 seconds, the daily quota is not; a key Google does not accept, 401,
