@@ -254,6 +254,25 @@ func TestCodexCallsCodexExec(t *testing.T) { //nolint:paralleltest // t.Setenv c
 	assert.Contains(t, r.Stdin, "Homestay Tam Đảo?")
 	assert.Equal(t, "read-only", after(r.Args, "--sandbox"))
 	assert.Equal(t, "project_doc_max_bytes=0", after(r.Args, "-c"))
+
+	// Every tool is off but the answer (issue #43).
+	settings := map[string]bool{}
+	for i, a := range r.Args {
+		if a == "-c" && i+1 < len(r.Args) {
+			settings[r.Args[i+1]] = true
+		}
+	}
+
+	assert.True(t, settings[`web_search="disabled"`], "web search is off")
+	for _, f := range codexFeaturesOff {
+		assert.True(t, settings["features."+f+"=false"], "feature %s is off", f)
+	}
+
+	for _, f := range []string{"shell_tool", "unified_exec", "code_mode_host", "apps", "plugins", "multi_agent_v2"} {
+		assert.Contains(t, codexFeaturesOff, f, "the tools that reach the machine, the web or the account stay off")
+	}
+
+	assert.NotContains(t, r.Args, "--disable", "--disable fails on a feature this version does not know")
 	assert.Equal(t, after(r.Args, "--cd"), filepath.Dir(after(r.Args, "--output-schema")))
 
 	_, err = os.Stat(after(r.Args, "--cd"))

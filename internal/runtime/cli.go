@@ -99,8 +99,23 @@ type Codex struct {
 // Name implements Runtime.
 func (Codex) Name() string { return "codex" }
 
+// codexFeaturesOff are the Codex features that give the model a tool, from `codex features list` (codex-cli 0.172.0).
+// Reddit text is in the prompt, so a post could ask Codex to read a file, open a URL or act in the ChatGPT apps of the
+// person's account; with these off Codex listed no tool that reaches the machine, the web or the account (issue #43).
+var codexFeaturesOff = []string{
+	"shell_tool", "unified_exec", "code_mode_host",
+	"apps", "plugins", "remote_plugin",
+	"image_generation", "view_image", "goals",
+	"multi_agent", "multi_agent_v2",
+	"browser_use", "browser_use_external", "computer_use",
+	"in_app_browser", "in_app_chat", "in_app_local_automation",
+	"sleep_tool", "skill_search", "tool_suggest", "hooks",
+	"workspace_dependencies", "worktrees", "mentions_v2", "default_mode_request_user_input",
+}
+
 // Run implements Runtime. Codex reads the schema from a file and writes its last message to another, both in a
-// temporary folder that is also its working folder, so no project's AGENTS.md is read; its sandbox is read-only.
+// temporary folder that is also its working folder, so no project's AGENTS.md is read; its sandbox is read-only, web
+// search is off and so is every feature in codexFeaturesOff.
 func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "nichegraph-codex-")
 	if err != nil {
@@ -126,9 +141,16 @@ func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, e
 		"--ignore-rules",
 		"--sandbox", "read-only",
 		"-c", "project_doc_max_bytes=0",
-		"--cd", dir,
-		"-",
+		"-c", `web_search="disabled"`,
 	}
+
+	// -c rather than --disable: --disable fails the call on a feature this version does not know, -c ignores it, so a
+	// feature OpenAI removes later does not stop every Run.
+	for _, f := range codexFeaturesOff {
+		args = append(args, "-c", "features."+f+"=false")
+	}
+
+	args = append(args, "--cd", dir, "-")
 
 	if _, err := runCLI(ctx, c.Path, args, prompt, dir); err != nil {
 		return nil, err
