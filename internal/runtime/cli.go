@@ -115,7 +115,8 @@ var codexFeaturesOff = []string{
 
 // Run implements Runtime. Codex reads the schema from a file and writes its last message to another, both in a
 // temporary folder that is also its working folder, so no project's AGENTS.md is read; its sandbox is read-only, web
-// search is off and so is every feature in codexFeaturesOff.
+// search is off and so is every feature in codexFeaturesOff. Reasoning effort is high: at the model's default the
+// model often answered with no reasoning, and those answers were mostly an empty graph (issue #45).
 func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
 	dir, err := os.MkdirTemp("", "nichegraph-codex-")
 	if err != nil {
@@ -142,6 +143,7 @@ func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, e
 		"--sandbox", "read-only",
 		"-c", "project_doc_max_bytes=0",
 		"-c", `web_search="disabled"`,
+		"-c", `model_reasoning_effort="high"`,
 	}
 
 	// -c rather than --disable: --disable fails the call on a feature this version does not know, -c ignores it, so a
