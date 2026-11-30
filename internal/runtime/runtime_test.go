@@ -264,6 +264,7 @@ func TestCodexCallsCodexExec(t *testing.T) { //nolint:paralleltest // t.Setenv c
 	}
 
 	assert.True(t, settings[`web_search="disabled"`], "web search is off")
+	assert.True(t, settings[`model_reasoning_effort="high"`], "the model reasons before it answers (issue #45)")
 	for _, f := range codexFeaturesOff {
 		assert.True(t, settings["features."+f+"=false"], "feature %s is off", f)
 	}
