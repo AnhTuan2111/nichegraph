@@ -318,8 +318,10 @@ func parse(r io.Reader, baseURL string, threadID int64, n int) (page, error) {
 		}
 
 		// Quotes repeat other posts, link previews and embedded thread cards (.embed) are another page's text, and
-		// the rest is not the post's words. Shops embed their own sale threads this way (seen on 2026-12-02).
-		body.Find("blockquote, script, .bbCodeSpoiler-button, .bbCodeBlock--unfurl, .embed").Remove()
+		// the rest is not the post's words. Shops embed their own sale threads this way (seen on 2026-12-02). A lazy
+		// image repeats itself in a noscript element, which the HTML parser reads as text: 18% of the characters of
+		// one Run's posts were image markup (2026-12-03).
+		body.Find("blockquote, script, noscript, .bbCodeSpoiler-button, .bbCodeBlock--unfurl, .embed").Remove()
 
 		text := clean(body)
 		first := n == 1 && i == 0

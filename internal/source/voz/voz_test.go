@@ -172,8 +172,10 @@ func TestThreadReadsPostsRepliesAndTheirParents(t *testing.T) {
 		testPost{"12", "binh", `<blockquote class="bbCodeBlock bbCodeBlock--expandable bbCodeBlock--quote" ` +
 			`data-quote="an" data-source="post: 11"><div class="bbCodeBlock-content">Như tiêu đề</div></blockquote>` +
 			`Tam Đảo giờ như công trường, đi Ba Vì đi bác via theNEXTvoz for iPhone`, 1667264400},
-		testPost{"13", "chi", `<div class="bbImageWrapper"><img src="x.png"></div>`, 1667268000},
-		testPost{"14", "dung", `Ở chỗ cầu Mây 500k<div class="bbCodeBlock bbCodeBlock--unfurl" data-url="http://bit.ly/x">` +
+		// Voz loads images lazily, with the image again in a noscript element (seen on 2026-12-03).
+		testPost{"13", "chi", lazyImage("x.png"), 1667268000},
+		testPost{"14", "dung", `Ở chỗ cầu Mây 500k` + lazyImage("y.png") +
+			`<div class="bbCodeBlock bbCodeBlock--unfurl" data-url="http://bit.ly/x">` +
 			`<div class="contentRow-main">Shop ABC - giá tốt</div></div>` +
 			`<div class="embed fauxBlockLink"><div class="embed-container contentRow">TQ Chủ đề 'Laptop order'</div></div>`,
 			1667271600},
@@ -281,4 +283,12 @@ func TestFold(t *testing.T) {
 	} {
 		assert.Equal(t, want, Fold(in), in)
 	}
+}
+
+// lazyImage is an image as Voz writes it in a post: a placeholder the page's script swaps for the image, and the image
+// itself in a noscript element for readers without scripts.
+func lazyImage(src string) string {
+	return `<div class="bbImageWrapper js-lbImage" data-src="` + src + `"><img src="data:image/svg+xml;charset=utf-8,x" ` +
+		`data-src="` + src + `" class="bbImage lazyload" alt="a.jpg" /><noscript><img src="` + src +
+		`" class="bbImage" alt="a.jpg" /></noscript></div>`
 }
