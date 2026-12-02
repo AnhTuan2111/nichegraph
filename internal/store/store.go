@@ -1,7 +1,8 @@
 // Package store keeps NicheGraph's data in one SQLite file on the person's machine (issue #2): one private file, one
 // connection, WAL, pragmas read back after opening, and migrations applied on open. It follows hypomnema's SQLite ADR
 // (docs/decisions/2026-11-07-sqlite.md) and its opener, internal/shared/sqlite/sqlite.go at 1de3b40. What is kept, and
-// for how long, follows docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md.
+// for how long, follows docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md and, for Voz,
+// docs/decisions/2026-12-02-read-voz-in-place-of-reddit.md.
 package store
 
 import (

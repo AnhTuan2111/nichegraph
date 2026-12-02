@@ -33,16 +33,16 @@ func (f *fake) Run(_ context.Context, prompt string, schema []byte) ([]byte, err
 func TestPlanSendsTheQuestionAndReadsTheAnswer(t *testing.T) {
 	t.Parallel()
 
-	rt := &fake{answer: `{"subreddits":["VietNam","vozforums"],"queries":["Tam Đảo","Tam Dao","homestay"]}`}
+	rt := &fake{answer: `{"queries":["homestay Tam Đảo","đi Tam Đảo","nhà nghỉ Tam Đảo"]}`}
 
 	plan, err := Plan(t.Context(), rt, "Homestay nào ở Tam Đảo rẻ mà được khen?")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"VietNam", "vozforums"}, plan.Subreddits)
-	assert.Equal(t, []string{"Tam Đảo", "Tam Dao", "homestay"}, plan.Queries)
+	assert.Equal(t, []string{"homestay Tam Đảo", "đi Tam Đảo", "nhà nghỉ Tam Đảo"}, plan.Queries)
 
 	assert.Contains(t, rt.prompt, "Homestay nào ở Tam Đảo rẻ mà được khen?")
 	assert.NotContains(t, rt.prompt, "{{", "every placeholder is filled")
-	assert.Contains(t, string(rt.schema), `"subreddits"`)
+	assert.Contains(t, string(rt.schema), `"queries"`)
+	assert.Contains(t, rt.prompt, "Voz", "the plan is for Voz thread titles")
 }
 
 // An answer that breaks the schema is refused before anything uses it.
@@ -50,11 +50,11 @@ func TestPlanRefusesAnAnswerOutsideTheSchema(t *testing.T) {
 	t.Parallel()
 
 	for name, answer := range map[string]string{
-		"not JSON":         `Sure! Here are the subreddits: VietNam`,
-		"missing queries":  `{"subreddits":["VietNam"]}`,
-		"r/ prefix":        `{"subreddits":["r/VietNam"],"queries":["Tam Dao"]}`,
-		"extra field":      `{"subreddits":["VietNam"],"queries":["Tam Dao"],"note":"hi"}`,
-		"empty subreddits": `{"subreddits":[],"queries":["Tam Dao"]}`,
+		"not JSON":        `Sure! Here are the keywords: Tam Dao`,
+		"missing queries": `{}`,
+		"extra field":     `{"queries":["Tam Dao"],"note":"hi"}`,
+		"empty queries":   `{"queries":[]}`,
+		"empty keyword":   `{"queries":[""]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -70,28 +70,28 @@ func TestExtractSendsPostsAndEntitiesAndReadsTheGraph(t *testing.T) {
 
 	rt := &fake{answer: `{
 	  "entities": [{"name": "Mây Homestay", "type": "homestay", "description": "A homestay in Tam Đảo",
-	    "post_ids": ["t3_a"]}],
+	    "post_ids": ["voz:1:1"]}],
 	  "relationships": [{"source": "Mây Homestay", "target": "Tam Đảo", "description": "lies in",
-	    "post_ids": ["t3_a"]}],
-	  "claims": [{"entity": "Mây Homestay", "text": "phòng sạch", "post_ids": ["t3_a", "t1_b"]}]
+	    "post_ids": ["voz:1:1"]}],
+	  "claims": [{"entity": "Mây Homestay", "text": "phòng sạch", "post_ids": ["voz:1:1", "voz:1:2"]}]
 	}`}
 
 	result, err := Extract(t.Context(), rt, ExtractInput{
 		Question: "Homestay nào ở Tam Đảo?",
 		Entities: []EntityInput{{Name: "Tam Đảo", Type: "place"}},
 		Posts: []PostInput{
-			{ID: "t3_a", Author: "author1", Text: "Mây Homestay ở Tam Đảo phòng sạch"},
-			{ID: "t1_b", ParentID: "t3_a", Author: "author2", Text: "Đồng ý, sạch lắm"},
+			{ID: "voz:1:1", Author: "author1", Text: "Mây Homestay ở Tam Đảo phòng sạch"},
+			{ID: "voz:1:2", ParentID: "voz:1:1", Author: "author2", Text: "Đồng ý, sạch lắm"},
 		},
 	})
 	require.NoError(t, err)
 
 	require.Len(t, result.Claims, 1)
-	assert.Equal(t, []string{"t3_a", "t1_b"}, result.Claims[0].PostIDs)
+	assert.Equal(t, []string{"voz:1:1", "voz:1:2"}, result.Claims[0].PostIDs)
 	assert.Equal(t, "homestay", result.Entities[0].Type)
 	assert.Contains(t, rt.prompt, "- homestay: homestays, guesthouses")
 
-	assert.Contains(t, rt.prompt, `"id":"t1_b","parent_id":"t3_a"`)
+	assert.Contains(t, rt.prompt, `"id":"voz:1:2","parent_id":"voz:1:1"`)
 	assert.Contains(t, rt.prompt, `{"name":"Tam Đảo","type":"place"}`)
 	assert.NotContains(t, rt.prompt, "{{")
 }
@@ -102,7 +102,7 @@ func TestExtractWithNoEntitiesSendsAnEmptyList(t *testing.T) {
 
 	rt := &fake{answer: `{"entities":[],"relationships":[],"claims":[]}`}
 
-	_, err := Extract(t.Context(), rt, ExtractInput{Question: "q", Posts: []PostInput{{ID: "t3_a", Text: "x"}}})
+	_, err := Extract(t.Context(), rt, ExtractInput{Question: "q", Posts: []PostInput{{ID: "voz:1:1", Text: "x"}}})
 	require.NoError(t, err)
 	assert.Contains(t, rt.prompt, "Existing entities (name and type), as JSON:\n\n[]")
 }
@@ -139,8 +139,8 @@ func fakeCLI(mode string) int {
 
 	switch mode {
 	case "claude":
-		fmt.Print(`{"type":"result","subtype":"success","is_error":false,"result":"{\"subreddits\":[\"VietNam\"],` +
-			`\"queries\":[\"Tam Dao\"]}","structured_output":{"subreddits":["VietNam"],"queries":["Tam Dao"]}}`)
+		fmt.Print(`{"type":"result","subtype":"success","is_error":false,"result":"{\"queries\":[\"Tam Dao\"]}",` +
+			`"structured_output":{"queries":["Tam Dao"]}}`)
 	case "claude-error":
 		fmt.Print(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}`)
 	case "claude-retries":
@@ -150,7 +150,7 @@ func fakeCLI(mode string) int {
 	case "codex":
 		args := os.Args[1:]
 		out := args[slices.Index(args, "--output-last-message")+1]
-		_ = os.WriteFile(out, []byte(`{"subreddits":["VietNam"],"queries":["Tam Dao"]}`+"\n"), 0o600)
+		_ = os.WriteFile(out, []byte(`{"queries":["Tam Dao"]}`+"\n"), 0o600)
 	case "fail":
 		fmt.Fprint(os.Stderr, "Not logged in")
 
@@ -246,7 +246,7 @@ func TestCodexCallsCodexExec(t *testing.T) { //nolint:paralleltest // t.Setenv c
 
 	plan, err := Plan(t.Context(), Codex{Path: os.Args[0]}, "Homestay Tam Đảo?")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"VietNam"}, plan.Subreddits)
+	assert.Equal(t, []string{"Tam Dao"}, plan.Queries)
 
 	r := readRecord(t, record)
 	assert.Equal(t, "exec", r.Args[0])

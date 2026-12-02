@@ -17,7 +17,7 @@ import (
 	"github.com/AnhTuan2111/nichegraph/internal/keyring"
 	"github.com/AnhTuan2111/nichegraph/internal/run"
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
-	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
+	"github.com/AnhTuan2111/nichegraph/internal/source/voz"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
 	"github.com/AnhTuan2111/nichegraph/internal/store/db"
 )
@@ -26,22 +26,26 @@ import (
 
 type fakeSource struct{}
 
-func (fakeSource) SearchPosts(context.Context, string, string) ([]arcticshift.Post, error) {
-	return []arcticshift.Post{{
-		ID: "t3_a", Author: "author1", Text: "Mây Homestay ở Tam Đảo sạch", Link: "https://www.reddit.com/a",
-		CreatedAt: time.Unix(10, 0),
+// Titles lists one thread, which the plan's keyword finds.
+func (fakeSource) Titles(_ context.Context, _ int, each func(part, parts int, titles []voz.Title) error) error {
+	return each(0, 1, []voz.Title{{ThreadID: 1, Title: "may homestay o tam dao"}})
+}
+
+func (fakeSource) Thread(context.Context, int64) (voz.Thread, error) {
+	return voz.Thread{ID: 1, Title: "Mây Homestay ở Tam Đảo", Pages: 1, Posts: []voz.Post{
+		{
+			ID: "voz:1:1", Author: "author1", Text: "Mây Homestay ở Tam Đảo sạch", Link: "https://voz.vn/t/1/#post-1",
+			CreatedAt: time.Unix(10, 0),
+		},
+		{
+			ID: "voz:1:2", ParentID: "voz:1:1", Author: "author2", Text: "Đồng ý, sạch", Link: "https://voz.vn/t/1/#post-2",
+			CreatedAt: time.Unix(20, 0),
+		},
 	}}, nil
 }
 
-func (fakeSource) Comments(context.Context, string) ([]arcticshift.Post, error) {
-	return []arcticshift.Post{{
-		ID: "t1_b", ParentID: "t3_a", Author: "author2", Text: "Đồng ý, sạch", Link: "https://www.reddit.com/b",
-		CreatedAt: time.Unix(20, 0),
-	}}, nil
-}
-
-func (fakeSource) Gone(context.Context, []string) (map[string]bool, error) {
-	return map[string]bool{}, nil
+func (fakeSource) Gone(context.Context, []int64) (map[int64]bool, error) {
+	return map[int64]bool{}, nil
 }
 
 // fakeRuntime plans one search and extracts a small graph; release, when set, holds the plan until it is closed.
@@ -52,7 +56,7 @@ type fakeRuntime struct {
 func (fakeRuntime) Name() string { return "claude-code" }
 
 func (f fakeRuntime) Run(ctx context.Context, _ string, schema []byte) ([]byte, error) {
-	if strings.Contains(string(schema), `"subreddits"`) {
+	if strings.Contains(string(schema), `"queries"`) {
 		if f.release != nil {
 			select {
 			case <-f.release:
@@ -61,19 +65,19 @@ func (f fakeRuntime) Run(ctx context.Context, _ string, schema []byte) ([]byte, 
 			}
 		}
 
-		return []byte(`{"subreddits":["VietNam"],"queries":["Tam Dao"]}`), nil
+		return []byte(`{"queries":["homestay Tam Đảo"]}`), nil
 	}
 
 	return json.Marshal(map[string]any{
 		"entities": []map[string]any{
-			{"name": "Mây Homestay", "type": "homestay", "description": "A homestay", "post_ids": []string{"t3_a"}},
-			{"name": "Tam Đảo", "type": "place", "description": "A hill town", "post_ids": []string{"t3_a"}},
+			{"name": "Mây Homestay", "type": "homestay", "description": "A homestay", "post_ids": []string{"voz:1:1"}},
+			{"name": "Tam Đảo", "type": "place", "description": "A hill town", "post_ids": []string{"voz:1:1"}},
 		},
 		"relationships": []map[string]any{
-			{"source": "Mây Homestay", "target": "Tam Đảo", "description": "lies in", "post_ids": []string{"t3_a"}},
+			{"source": "Mây Homestay", "target": "Tam Đảo", "description": "lies in", "post_ids": []string{"voz:1:1"}},
 		},
 		"claims": []map[string]any{
-			{"entity": "Mây Homestay", "text": "sạch", "post_ids": []string{"t3_a", "t1_b"}},
+			{"entity": "Mây Homestay", "text": "sạch", "post_ids": []string{"voz:1:1", "voz:1:2"}},
 		},
 	})
 }
@@ -167,10 +171,10 @@ func TestStartTopicRunsAndShowsTheGraph(t *testing.T) {
 	require.Len(t, entity.Claims, 1)
 	assert.Equal(t, int64(2), entity.Claims[0].Authors)
 	assert.False(t, entity.Claims[0].Ad)
-	assert.ElementsMatch(t, []string{"t3_a", "t1_b"}, entity.Claims[0].PostIDs)
+	assert.ElementsMatch(t, []string{"voz:1:1", "voz:1:2"}, entity.Claims[0].PostIDs)
 	require.Len(t, entity.Posts, 2)
 	assert.Equal(t, "author1", entity.Posts[0].Author)
-	assert.Equal(t, "t3_a", entity.Posts[1].ParentID)
+	assert.Equal(t, "voz:1:1", entity.Posts[1].ParentID)
 
 	searches, err := f.service.Searches(ctx, detail.Runs[0].ID)
 	require.NoError(t, err)

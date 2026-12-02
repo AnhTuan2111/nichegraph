@@ -32,13 +32,12 @@ var ErrInvalidAnswer = errors.New("the model's answer does not match the schema"
 //go:embed prompts/*
 var prompts embed.FS
 
-// PlanResult is where to search: subreddits, and keywords matched against post titles.
+// PlanResult is what to search: keywords matched against Voz thread titles (issue #49).
 type PlanResult struct {
-	Subreddits []string `json:"subreddits"`
-	Queries    []string `json:"queries"`
+	Queries []string `json:"queries"`
 }
 
-// Plan asks the model which subreddits and keywords cover the question.
+// Plan asks the model which keywords cover the question.
 func Plan(ctx context.Context, rt Runtime, question string) (PlanResult, error) {
 	prompt, err := fill("plan.md", map[string]string{"{{QUESTION}}": question})
 	if err != nil {

@@ -127,7 +127,7 @@ func (q *Queries) GraphNodes(ctx context.Context, topicID int64) ([]GraphNodesRo
 
 const listEntityClaims = `-- name: ListEntityClaims :many
 SELECT c.id, c.text, COUNT(DISTINCT p.author_id) AS authors, CAST(MIN(p.is_ad) AS INTEGER) AS all_ads,
-       CAST(group_concat(DISTINCT p.reddit_id) AS TEXT) AS post_ids
+       CAST(group_concat(DISTINCT p.source_id) AS TEXT) AS post_ids
 FROM claims c
 JOIN claim_posts cp ON cp.claim_id = c.id
 JOIN posts p ON p.id = cp.post_id
@@ -175,7 +175,7 @@ func (q *Queries) ListEntityClaims(ctx context.Context, entityID int64) ([]ListE
 }
 
 const listEntityPosts = `-- name: ListEntityPosts :many
-SELECT p.reddit_id, p.parent_reddit_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
+SELECT p.source_id, p.parent_source_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
 FROM posts p
 JOIN authors a ON a.id = p.author_id
 WHERE p.id IN (
@@ -187,8 +187,8 @@ ORDER BY p.posted_at, p.id
 `
 
 type ListEntityPostsRow struct {
-	RedditID       string
-	ParentRedditID sql.NullString
+	SourceID       string
+	ParentSourceID sql.NullString
 	Author         string
 	Text           string
 	Link           string
@@ -208,8 +208,8 @@ func (q *Queries) ListEntityPosts(ctx context.Context, entityID int64) ([]ListEn
 	for rows.Next() {
 		var i ListEntityPostsRow
 		if err := rows.Scan(
-			&i.RedditID,
-			&i.ParentRedditID,
+			&i.SourceID,
+			&i.ParentSourceID,
 			&i.Author,
 			&i.Text,
 			&i.Link,

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -20,7 +21,7 @@ import (
 
 	"github.com/AnhTuan2111/nichegraph/internal/app"
 	"github.com/AnhTuan2111/nichegraph/internal/keyring"
-	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
+	"github.com/AnhTuan2111/nichegraph/internal/source/voz"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
 	"github.com/AnhTuan2111/nichegraph/web"
 )
@@ -72,8 +73,20 @@ func run(ctx context.Context, args []string) error {
 	return serve(ctx, st)
 }
 
-// sourceTimeout bounds one request to Arctic Shift; its client retries a timeout itself.
-const sourceTimeout = 2 * time.Minute
+// sourceTimeout bounds one request to Voz, a sitemap part of about 2 MB on the wire included; its client retries a
+// failed request itself.
+const sourceTimeout = time.Minute
+
+// userAgent names the program to Voz, as forum-dl names itself (forum_dl/options.py): "NicheGraph/" and the version
+// Go recorded when it built the binary.
+func userAgent() string {
+	version := "(devel)"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		version = info.Main.Version
+	}
+
+	return "NicheGraph/" + version
+}
 
 // serve runs the Wails application until it quits.
 func serve(ctx context.Context, st *store.Store) error {
@@ -83,14 +96,14 @@ func serve(ctx context.Context, st *store.Store) error {
 	var wailsApp *application.App
 
 	emit := func(name string, data any) { wailsApp.Event.Emit(name, data) }
-	source := arcticshift.New(&http.Client{Timeout: sourceTimeout}, arcticshift.DefaultBaseURL)
+	source := voz.New(&http.Client{Timeout: sourceTimeout}, voz.DefaultBaseURL, userAgent())
 	runs := app.NewRuns(ctx, st, source, emit, keyring.System{})
 
 	var window *application.WebviewWindow
 
 	wailsApp = application.New(application.Options{
 		Name:        "NicheGraph",
-		Description: "Answers a question with what people wrote on Reddit, as a graph",
+		Description: "Answers a question with what people wrote on Voz, as a graph",
 		Services:    []application.Service{application.NewService(app.NewService(st, runs))},
 		Assets:      application.AssetOptions{Handler: assets()},
 		// One instance (Wails' single-instance example): a second launch brings the open window forward.

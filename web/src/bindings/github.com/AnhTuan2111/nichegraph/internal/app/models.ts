@@ -134,10 +134,10 @@ export interface Run {
 }
 
 /**
- * Search is one search of a Run.
+ * Search is one search of a Run: where it ran ("voz-index") and the keyword.
  */
 export interface Search {
-    "subreddit": string;
+    "place": string;
     "query": string;
     "found": number;
     "new": number;

@@ -57,12 +57,12 @@ func TestGeminiSendsTheSchemaAndReadsOutputText(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		assert.NoError(t, json.Unmarshal(body, &got))
 
-		_, _ = w.Write(completed(`{"subreddits":["VietNam"],"queries":["Tam Đảo"]}`))
+		_, _ = w.Write(completed(`{"queries":["homestay Tam Đảo"]}`))
 	})
 
 	plan, err := Plan(t.Context(), rt, "Homestay nào ở Tam Đảo rẻ?")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"VietNam"}, plan.Subreddits)
+	assert.Equal(t, []string{"homestay Tam Đảo"}, plan.Queries)
 
 	assert.Equal(t, GeminiModel, got["model"])
 	assert.Equal(t, false, got["store"])
