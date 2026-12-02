@@ -8,4 +8,5 @@ alternatives considered, with the reference each is learned from; consequences.
 
 | Date | Decision | Status |
 | --- | --- | --- |
-| 2026-11-29 | [Keep Posts while their Topic exists](2026-11-29-keep-posts-while-their-topic-exists.md) | accepted |
+| 2026-11-29 | [Keep Posts while their Topic exists](2026-11-29-keep-posts-while-their-topic-exists.md) | accepted; decisions 2 and 4 superseded on 2026-12-02 |
+| 2026-12-02 | [Read Voz in place of Reddit](2026-12-02-read-voz-in-place-of-reddit.md) | accepted |

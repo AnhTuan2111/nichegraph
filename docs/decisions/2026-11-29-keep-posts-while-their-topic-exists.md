@@ -1,6 +1,8 @@
 # Keep Posts while their Topic exists
 
-- Status: accepted by the owner on 2026-11-29; the store it governs starts with issue #2
+- Status: accepted by the owner on 2026-11-29; the store it governs starts with issue #2. Decisions 2 and 4 are
+  superseded by [Read Voz in place of Reddit](2026-12-02-read-voz-in-place-of-reddit.md) on 2026-12-02, when Reddit
+  stopped being read.
 - Date: 2026-11-29
 - Decision owner: the owner (AnhTuan2111)
 

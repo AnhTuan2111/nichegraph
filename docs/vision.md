@@ -84,11 +84,15 @@ Agreed on 23 November 2026, changing the shape above:
   English version exists (owner, 2026-11-27).
 - **Red, white, blue and black,** after the colours of Spider-Man: Across the Spider-Verse (owner, 2026-11-27). Components
   and tokens are learned from shadcn/ui and the kits in [the UI kits research](research/2026-11-27-ui-kits.md).
-- **Sources in order:** Reddit first, then Facebook; video platforms (TikTok, YouTube) after those (owner, 2026-11-23).
-- **Reddit is read through [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) for the first version.** The
-  Data API takes no new requests and a logged-in browser breaks Reddit's User Agreement
-  ([research](research/2026-11-28-reddit-access.md)); Arctic Shift needs no account. The whole path from question to
-  graph is built on it first, and the other sources wait (owner, 2026-11-28).
+- **Sources in order:** Voz first; Reddit again once a way to read it is found, then Facebook; video platforms
+  (TikTok, YouTube) after those (owner, 2026-11-23 and 2026-12-02).
+- **Voz is read from its own pages, and its threads are found from its sitemap and through DuckDuckGo** (owner,
+  2026-12-02; [research](research/2026-12-02-reading-voz.md)). Reddit was read first through
+  [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) (owner, 2026-11-28), until two Runs of 36 and 52
+  minutes spent most of their time waiting on its searches; the owner then dropped it, and time comes first
+  ([research](research/2026-12-02-a-first-answer-in-seconds.md),
+  [#48](https://github.com/AnhTuan2111/nichegraph/issues/48)). Until Reddit is read again, it gives only what
+  DuckDuckGo shows of a thread.
 - **A 3D graph drawn with [3d-force-graph](https://github.com/vasturiano/3d-force-graph).** Chosen over 2D by the
   owner; the library's `graphData()` adds nodes to a running graph, which fits a topic that grows
   ([research](research/2026-11-23-graph-ui-references.md)) (owner, 2026-11-23).
@@ -140,8 +144,8 @@ Agreed on 29 November 2026, for the hosted part ([research](research/2026-11-29-
   ([research](research/2026-11-29-one-person-many-sign-ins.md)) (owner, 2026-11-29).
 - **Topics live on the person's machine, with an encrypted backup on the hub.** While the person is signed in, each
   topic's snapshot is uploaded after every Run, encrypted on the machine, so the hub reads neither the questions nor
-  the graphs. A snapshot holds the graph, the claims' short text and the Reddit links, never a post's full text, so the
-  hub keeps no Reddit text it would have to delete. One snapshot per topic carries its history: each part of the graph
+  the graphs. A snapshot holds the graph, the claims' short text and the posts' links, never a post's full text, so the
+  hub keeps no post text it would have to delete. One snapshot per topic carries its history: each part of the graph
   records the Run that added it ([#7](https://github.com/AnhTuan2111/nichegraph/issues/7), Backup and history; owner,
   2026-11-29).
 
