@@ -390,7 +390,7 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, er
 			return nil, fmt.Errorf("recording a search: %w", err)
 		}
 
-		w.publish(Event{Step: StepSearch, Done: i + 1, Total: len(plan.Queries), Posts: len(rank)})
+		w.publish(Event{Step: StepSearch, Done: i + 1, Total: len(plan.Queries)})
 	}
 
 	ids := make([]int64, 0, len(rank))
