@@ -22,7 +22,7 @@ export type { Claim, Link, Node, Post, Run } from "@/bindings/github.com/AnhTuan
 export type RunEvent = {
   topic_id: number
   run_id: number
-  step: "check" | "plan" | "search" | "comments" | "extract" | "done" | "failed"
+  step: "check" | "plan" | "index" | "search" | "read" | "extract" | "done" | "failed"
   done?: number
   total?: number
   posts?: number

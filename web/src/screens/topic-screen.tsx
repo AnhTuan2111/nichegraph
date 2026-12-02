@@ -9,7 +9,7 @@ import { useStrings } from "@/i18n"
 
 // Screens 03 to 08 (Figma section "2 Topic" and "4 Run errors"): the header with the Topic's title and figures, the
 // type filters, the Runs menu at the right, the graph filling the pane over a dotted background, the node panel at the
-// right when a node is selected, a banner when Arctic Shift refuses, and the composer floating at the bottom.
+// right when a node is selected, a banner when Voz does not answer, and the composer floating at the bottom.
 function TopicScreen({
   topicID,
   version,
@@ -90,10 +90,10 @@ function TopicScreen({
 
   let runLabel = ""
   if (latest) {
-    if (latestProgress?.failed && latestProgress.sourceBusy) runLabel = t.waitingSource(runNumber)
+    if (latestProgress?.failed && latestProgress.sourceBusy) runLabel = t.sourceDown(runNumber)
     else if (latest.status === "running" && latestProgress) {
-      const [cDone, cTotal] = latestProgress.comments
-      runLabel = `${t.runShort(runNumber)}: ${cTotal ? t.postsOf(cDone, cTotal) : t.postsCount(latestProgress.posts)}`
+      const [tDone, tTotal] = latestProgress.threads
+      runLabel = `${t.runShort(runNumber)}: ${tTotal ? t.threadsOf(tDone, tTotal) : t.postsCount(latestProgress.posts)}`
     } else if (latest.status === "failed") runLabel = `${t.runShort(runNumber)}: ${t.stopped}`
     else runLabel = `${t.runShort(runNumber)}: ${t.postsCount(topic?.posts ?? 0)}`
   }
