@@ -159,6 +159,31 @@ func (s *Store) SearchVozTitles(ctx context.Context, words []string, limit int, 
 	return out, nil
 }
 
+// SearchVozTitlesAny returns at most limit threads whose title holds any of the words, already folded, ranked by BM25
+// and newest first among equals: the search the answer makes with the question's own words (issue #52; #48 item 1),
+// as index_or did in the quick answer measured on 2026-12-02 (.tmp/sources/fast_answer2.py). Words of one letter are
+// left out, as there, since they match nearly every title.
+func (s *Store) SearchVozTitlesAny(ctx context.Context, words []string, limit int) ([]VozTitle, error) {
+	seen := map[string]bool{}
+
+	var quoted []string
+
+	for _, w := range words {
+		if len([]rune(w)) < 2 || seen[w] {
+			continue
+		}
+
+		seen[w] = true
+		quoted = append(quoted, ftsString(w))
+	}
+
+	if len(quoted) == 0 || limit <= 0 {
+		return nil, nil
+	}
+
+	return s.matchVozTitles(ctx, strings.Join(quoted, " OR "), nil, limit)
+}
+
 func (s *Store) matchVozTitles(ctx context.Context, match string, skip []int64, limit int) ([]VozTitle, error) {
 	ids, err := json.Marshal(nonNil(skip))
 	if err != nil {

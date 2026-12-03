@@ -406,6 +406,55 @@ func (q *Queries) ListSearches(ctx context.Context, runID int64) ([]Search, erro
 	return items, nil
 }
 
+const listThreadPosts = `-- name: ListThreadPosts :many
+SELECT source_id, text, link, posted_at
+FROM posts
+WHERE topic_id = ?1 AND substr(source_id, 1, length(?2)) = ?2
+ORDER BY posted_at, id
+`
+
+type ListThreadPostsParams struct {
+	TopicID int64
+	Prefix  interface{}
+}
+
+type ListThreadPostsRow struct {
+	SourceID string
+	Text     string
+	Link     string
+	PostedAt int64
+}
+
+// A Voz thread's Posts as the Topic holds them, in the order they were written; the answer uses a thread the Topic
+// already holds instead of reading it again (issue #52).
+func (q *Queries) ListThreadPosts(ctx context.Context, arg ListThreadPostsParams) ([]ListThreadPostsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listThreadPosts, arg.TopicID, arg.Prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListThreadPostsRow{}
+	for rows.Next() {
+		var i ListThreadPostsRow
+		if err := rows.Scan(
+			&i.SourceID,
+			&i.Text,
+			&i.Link,
+			&i.PostedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setPostsChecked = `-- name: SetPostsChecked :exec
 
 UPDATE topics SET posts_checked_at = ? WHERE id = ?

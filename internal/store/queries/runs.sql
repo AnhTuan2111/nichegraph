@@ -33,3 +33,19 @@ WHERE runs.id = ? AND runs.status <> 'running'
 UPDATE runs
 SET status = 'failed', error = 'interrupted', finished_at = ?
 WHERE status = 'running';
+
+-- name: SetRunAnswer :exec
+-- Records the answer a Run wrote, before the Run goes on to the graph (issue #52).
+UPDATE runs
+SET answer = ?, answered_at = ?
+WHERE id = ?;
+
+-- name: AddAnswerSource :exec
+INSERT INTO answer_sources (run_id, number, thread_id, title, link)
+VALUES (?, ?, ?, ?, ?);
+
+-- name: ListAnswerSources :many
+-- The threads a Run's answer cites, in the order of their numbers.
+SELECT * FROM answer_sources
+WHERE run_id = ?
+ORDER BY number;

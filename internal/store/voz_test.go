@@ -146,3 +146,69 @@ func TestLockVozIndex(t *testing.T) {
 	require.NoError(t, err, "free once the first Run is done")
 	unlockAgain()
 }
+
+// The answer's search takes any of the question's words, ranked by BM25, and leaves out words of one letter.
+func TestSearchVozTitlesAny(t *testing.T) {
+	t.Parallel()
+
+	s, _ := open(t)
+
+	require.NoError(t, s.AddVozTitles(t.Context(), []store.VozTitle{
+		{ThreadID: 1, Title: "laptop lap trinh 15tr"},
+		{ThreadID: 2, Title: "tu van laptop sinh vien"},
+		{ThreadID: 3, Title: "xe ga nu di lam"},
+		{ThreadID: 4, Title: "o to cu"},
+	}))
+
+	found, err := s.SearchVozTitlesAny(t.Context(), []string{"laptop", "lap", "trinh", "cho", "sinh", "vien", "o"}, 10)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1, 2}, threadIDs(found),
+		"the title holding most of the words first; one letter matches nothing")
+
+	found, err = s.SearchVozTitlesAny(t.Context(), []string{"laptop", "laptop"}, 1)
+	require.NoError(t, err)
+	assert.Len(t, found, 1, "the limit holds")
+
+	found, err = s.SearchVozTitlesAny(t.Context(), []string{"o", "a"}, 10)
+	require.NoError(t, err)
+	assert.Empty(t, found, "no word long enough")
+}
+
+// An answer is stored with the threads it cites; an empty answer is stored too.
+func TestSaveAnswer(t *testing.T) {
+	t.Parallel()
+
+	s, _ := open(t)
+
+	topic, err := s.CreateTopic(t.Context(), db.CreateTopicParams{Title: "Laptop", CreatedAt: 1})
+	require.NoError(t, err)
+
+	run, err := s.StartRun(t.Context(), db.StartRunParams{TopicID: topic.ID, Question: "q", Runtime: "claude-code"})
+	require.NoError(t, err)
+
+	require.NoError(t, s.SaveAnswer(t.Context(), run.ID, "Nên chọn ThinkPad [1].", 5, []db.AddAnswerSourceParams{
+		{Number: 1, ThreadID: 874570, Title: "Laptop lập trình 15tr", Link: "https://voz.vn/t/874570/#post-1"},
+	}))
+
+	got, err := s.GetRun(t.Context(), run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Nên chọn ThinkPad [1].", got.Answer.String)
+	assert.Equal(t, int64(5), got.AnsweredAt.Int64)
+
+	sources, err := s.ListAnswerSources(t.Context(), run.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []db.AnswerSource{{
+		RunID: run.ID, Number: 1, ThreadID: 874570, Title: "Laptop lập trình 15tr", Link: "https://voz.vn/t/874570/#post-1",
+	}}, sources)
+
+	other, err := s.CreateTopic(t.Context(), db.CreateTopicParams{Title: "Xe", CreatedAt: 2})
+	require.NoError(t, err)
+
+	empty, err := s.StartRun(t.Context(), db.StartRunParams{TopicID: other.ID, Question: "q", Runtime: "claude-code"})
+	require.NoError(t, err)
+	require.NoError(t, s.SaveAnswer(t.Context(), empty.ID, "", 6, nil))
+
+	got, err = s.GetRun(t.Context(), empty.ID)
+	require.NoError(t, err)
+	assert.True(t, got.Answer.Valid, "an empty answer says no thread was found")
+}

@@ -125,3 +125,56 @@ func TestMigrationDropsRedditPosts(t *testing.T) {
 	_, err = p.DownTo(t.Context(), 5)
 	require.NoError(t, err, "the migration can be rolled back")
 }
+
+// Migration 00007 adds the answer a Run writes (issue #52): a Run of before has none, and going down removes the
+// answer and its sources with them.
+func TestMigrationAddsTheAnswer(t *testing.T) {
+	t.Parallel()
+
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "old.db"))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	sub, err := fs.Sub(migrations, "migrations")
+	require.NoError(t, err)
+
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, sub)
+	require.NoError(t, err)
+
+	_, err = p.UpTo(t.Context(), 6)
+	require.NoError(t, err)
+
+	_, err = conn.ExecContext(t.Context(), `
+		INSERT INTO topics (id, title, created_at) VALUES (1, 'Laptop', 0);
+		INSERT INTO runs (id, topic_id, question, runtime, status, started_at)
+		VALUES (1, 1, 'q', 'claude-code', 'running', 0);`)
+	require.NoError(t, err)
+
+	_, err = p.UpTo(t.Context(), 7)
+	require.NoError(t, err)
+
+	var answer sql.NullString
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT answer FROM runs WHERE id = 1").Scan(&answer))
+	assert.False(t, answer.Valid, "a Run of before has no answer")
+
+	_, err = conn.ExecContext(t.Context(), `
+		UPDATE runs SET answer = 'Nên chọn ThinkPad [1].', answered_at = 2 WHERE id = 1;
+		INSERT INTO answer_sources (run_id, number, thread_id, title, link)
+		VALUES (1, 1, 874570, 'Laptop', 'https://voz.vn/t/874570/');`)
+	require.NoError(t, err)
+
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO answer_sources (run_id, number, thread_id, title, link)
+		VALUES (1, 0, 1, 't', 'l')`)
+	require.Error(t, err, "sources are numbered from 1")
+
+	_, err = p.DownTo(t.Context(), 6)
+	require.NoError(t, err)
+
+	var n int
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM runs").Scan(&n))
+	assert.Equal(t, 1, n)
+
+	_, err = conn.ExecContext(t.Context(), "SELECT answer FROM runs")
+	require.Error(t, err, "the column is gone")
+}
