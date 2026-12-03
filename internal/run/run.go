@@ -200,6 +200,19 @@ func (w *work) check(ctx context.Context) {
 		}
 	}
 
+	removed := make([]int64, 0, len(gone))
+	for id := range gone {
+		removed = append(removed, id)
+	}
+
+	// A gone thread leaves the title index too, so no Run reads it again, and before the check is recorded, so a check
+	// cut off in between is made again rather than leaving its title behind (CodeRabbit on #50).
+	if err := w.evict(ctx, removed); err != nil {
+		w.publish(Event{Step: StepCheck, Message: err.Error()})
+
+		return
+	}
+
 	err = w.Store.Tx(ctx, func(q *db.Queries) error {
 		for id := range gone {
 			if err := q.DeleteThreadPosts(ctx, db.DeleteThreadPostsParams{
@@ -223,17 +236,24 @@ func (w *work) check(ctx context.Context) {
 		return
 	}
 
-	removed := make([]int64, 0, len(gone))
-	for id := range gone {
-		removed = append(removed, id)
-	}
-
-	// A gone thread leaves the title index too, so no Run reads it again (CodeRabbit on #50).
-	if err := w.Store.RemoveVozTitles(ctx, removed); err != nil {
-		w.publish(Event{Step: StepCheck, Message: err.Error()})
-	}
-
 	w.publish(Event{Step: StepCheck, Done: len(ids), Total: len(ids), Message: fmt.Sprintf("%d deleted", len(gone))})
+}
+
+// evict takes threads Voz answered 404 for out of the title index, under the index lock, so a build or refresh going
+// on at the same time does not add them back (CodeRabbit on #50).
+func (w *work) evict(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	unlock, err := w.Store.LockVozIndex(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	return w.Store.RemoveVozTitles(ctx, ids)
 }
 
 func deleteWithoutPosts(ctx context.Context, q *db.Queries, topicID int64) error {
@@ -490,7 +510,7 @@ func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
 		return nil, fmt.Errorf("reading threads: %w", err)
 	}
 
-	if err := w.Store.RemoveVozTitles(ctx, gone); err != nil {
+	if err := w.evict(ctx, gone); err != nil {
 		w.publish(Event{Step: StepRead, Message: err.Error()})
 	}
 
