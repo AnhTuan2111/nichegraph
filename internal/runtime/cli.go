@@ -1,11 +1,13 @@
 package runtime
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,10 @@ import (
 
 // systemPrompt replaces Claude Code's own, so a call carries only NicheGraph's prompt.
 const systemPrompt = "You are the model NicheGraph calls. Answer only with JSON that matches the given schema."
+
+// answerSystemPrompt replaces Claude Code's own system prompt for the answer, as systemPrompt does for JSON calls.
+const answerSystemPrompt = "You are the model NicheGraph calls. Answer the question from the threads given, as the " +
+	"prompt asks."
 
 // maxStderr caps how much of a CLI's error output goes into an error message.
 const maxStderr = 2000
@@ -86,6 +92,146 @@ func (c ClaudeCode) Run(ctx context.Context, prompt string, schema []byte) ([]by
 
 	return result.StructuredOutput, nil
 }
+
+// Answer implements Runtime. Claude Code is started at once with stream-json input and output, so the process start is
+// paid while the threads are read: the measure of 2026-12-02 gave 1.6 to 2.6 s to the first words when the process
+// was started before the prompt was ready, and 2.8 to 3.6 s otherwise (.tmp/sources/warm.py; research note "A first
+// answer in seconds"). It gets the prompt as one user message and gives the text deltas of its partial messages to
+// onText. The flags that leave the person's settings, MCP servers, skills and tools out are those of Run.
+func (c ClaudeCode) Answer(ctx context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	path, err := executable(c.Path)
+	if err != nil {
+		return "", err
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, path, //nolint:gosec // The executable is the Runtime the person chose.
+		"-p",
+		"--input-format", "stream-json",
+		"--output-format", "stream-json",
+		"--verbose",
+		"--include-partial-messages",
+		"--system-prompt", answerSystemPrompt,
+		"--strict-mcp-config",
+		"--disable-slash-commands",
+		"--setting-sources", "",
+		"--no-session-persistence",
+		"--tools", "",
+	)
+	cmd.Dir = os.TempDir()
+
+	var stderr bytes.Buffer
+
+	cmd.Stderr = &stderr
+
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return "", fmt.Errorf("opening claude's input: %w", err)
+	}
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", fmt.Errorf("opening claude's output: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		return "", fmt.Errorf("starting claude: %w", err)
+	}
+
+	text, answerErr := streamAnswer(stdin, stdout, prompt, onText)
+
+	// With its input closed Claude Code ends; after a failure it is stopped instead.
+	_ = stdin.Close()
+
+	if answerErr != nil {
+		cancel()
+	}
+
+	waitErr := cmd.Wait()
+
+	if answerErr != nil {
+		return "", answerErr
+	}
+
+	if waitErr != nil && text == "" {
+		return "", fmt.Errorf("running claude: %w: %s", waitErr, lastOf(stderr.String()))
+	}
+
+	return text, nil
+}
+
+// streamAnswer sends the prompt once it is ready and reads Claude Code's stream until its result.
+func streamAnswer(stdin io.Writer, stdout io.Reader, prompt func() (string, error), onText func(string)) (string,
+	error,
+) {
+	p, err := prompt()
+	if err != nil {
+		return "", err
+	}
+
+	message, err := json.Marshal(map[string]any{
+		"type": "user", "message": map[string]any{"role": "user", "content": p},
+	})
+	if err != nil {
+		return "", fmt.Errorf("encoding the prompt: %w", err)
+	}
+
+	if _, err := stdin.Write(append(message, '\n')); err != nil {
+		return "", fmt.Errorf("sending the prompt to claude: %w", err)
+	}
+
+	var text strings.Builder
+
+	lines := bufio.NewScanner(stdout)
+	lines.Buffer(make([]byte, 0, 64<<10), maxStreamLine)
+
+	for lines.Scan() {
+		var event struct {
+			Type  string `json:"type"`
+			Event struct {
+				Type  string `json:"type"`
+				Delta struct {
+					Type string `json:"type"`
+					Text string `json:"text"`
+				} `json:"delta"`
+			} `json:"event"`
+			IsError bool   `json:"is_error"`
+			Subtype string `json:"subtype"`
+			Result  string `json:"result"`
+		}
+
+		if json.Unmarshal(lines.Bytes(), &event) != nil {
+			continue // a line that is not an event, such as a warning
+		}
+
+		switch {
+		case event.Type == "stream_event" && event.Event.Type == "content_block_delta" &&
+			event.Event.Delta.Type == "text_delta":
+			text.WriteString(event.Event.Delta.Text)
+			onText(event.Event.Delta.Text)
+		case event.Type == "result" && event.IsError:
+			return "", fmt.Errorf("claude answered with an error (%s): %s", event.Subtype, event.Result)
+		case event.Type == "result":
+			if text.Len() == 0 && event.Result != "" {
+				text.WriteString(event.Result)
+				onText(event.Result)
+			}
+
+			return text.String(), nil
+		}
+	}
+
+	if err := lines.Err(); err != nil {
+		return "", fmt.Errorf("reading claude's answer: %w", err)
+	}
+
+	return "", fmt.Errorf("%w: claude stopped before its result", ErrInvalidAnswer)
+}
+
+// maxStreamLine caps one line of Claude Code's stream; the result line repeats the whole answer.
+const maxStreamLine = 4 << 20
 
 // Codex calls `codex exec` on the ChatGPT plan logged in on the machine. OpenAI documents this use: "If you use Codex
 // through Codex CLI ... you can also control it programmatically", including to "Integrate Codex within your own
@@ -166,17 +312,41 @@ func (c Codex) Run(ctx context.Context, prompt string, schema []byte) ([]byte, e
 	return bytes.TrimSpace(answer), nil
 }
 
-// runCLI runs an agent CLI with the prompt on stdin, in dir, and returns what it printed on stdout, also when it fails.
-func runCLI(ctx context.Context, path string, args []string, prompt, dir string) ([]byte, error) {
-	// exec resolves a relative path with a separator against cmd.Dir (os/exec, Cmd.Path), so ./bin/codex is made
-	// absolute first; a bare name such as codex is still looked up in PATH.
+// Answer implements Runtime: Codex answers in one piece.
+func (c Codex) Answer(ctx context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	return answerWhole(ctx, c, prompt, onText)
+}
+
+// executable makes a relative path with a separator absolute: exec resolves it against cmd.Dir (os/exec, Cmd.Path),
+// so ./bin/codex would be looked for in the CLI's folder. A bare name such as codex is still looked up in PATH.
+func executable(path string) (string, error) {
 	if strings.ContainsAny(path, `/\`) && !filepath.IsAbs(path) {
 		abs, err := filepath.Abs(path)
 		if err != nil {
-			return nil, fmt.Errorf("resolving %s: %w", path, err)
+			return "", fmt.Errorf("resolving %s: %w", path, err)
 		}
 
-		path = abs
+		return abs, nil
+	}
+
+	return path, nil
+}
+
+// lastOf keeps the end of a CLI's error output, at most maxStderr bytes.
+func lastOf(stderr string) string {
+	msg := strings.TrimSpace(stderr)
+	if len(msg) > maxStderr {
+		msg = msg[len(msg)-maxStderr:]
+	}
+
+	return msg
+}
+
+// runCLI runs an agent CLI with the prompt on stdin, in dir, and returns what it printed on stdout, also when it fails.
+func runCLI(ctx context.Context, path string, args []string, prompt, dir string) ([]byte, error) {
+	path, err := executable(path)
+	if err != nil {
+		return nil, err
 	}
 
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The executable is the Runtime the person chose.
@@ -189,12 +359,7 @@ func runCLI(ctx context.Context, path string, args []string, prompt, dir string)
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if len(msg) > maxStderr {
-			msg = msg[len(msg)-maxStderr:]
-		}
-
-		return stdout.Bytes(), fmt.Errorf("running %s: %w: %s", filepath.Base(path), err, msg)
+		return stdout.Bytes(), fmt.Errorf("running %s: %w: %s", filepath.Base(path), err, lastOf(stderr.String()))
 	}
 
 	return stdout.Bytes(), nil

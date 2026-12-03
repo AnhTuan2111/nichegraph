@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +31,10 @@ func (f *fake) Run(_ context.Context, prompt string, schema []byte) ([]byte, err
 	f.prompt, f.schema = prompt, schema
 
 	return []byte(f.answer), nil
+}
+
+func (f *fake) Answer(ctx context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	return answerWhole(ctx, f, prompt, onText)
 }
 
 func TestPlanSendsTheQuestionAndReadsTheAnswer(t *testing.T) {
@@ -129,6 +136,10 @@ func TestMain(m *testing.M) {
 }
 
 func fakeCLI(mode string) int {
+	if strings.HasPrefix(mode, "claude-answer") {
+		return fakeClaudeAnswer(mode)
+	}
+
 	stdin, _ := io.ReadAll(os.Stdin)
 	record, err := json.Marshal(recorded{Args: os.Args[1:], Stdin: string(stdin)})
 	if err != nil {
@@ -151,8 +162,48 @@ func fakeCLI(mode string) int {
 		args := os.Args[1:]
 		out := args[slices.Index(args, "--output-last-message")+1]
 		_ = os.WriteFile(out, []byte(`{"queries":["Tam Dao"]}`+"\n"), 0o600)
+	case "codex-answer":
+		args := os.Args[1:]
+		out := args[slices.Index(args, "--output-last-message")+1]
+		_ = os.WriteFile(out, []byte(`{"answer":"Nên chọn ThinkPad [1]."}`), 0o600)
 	case "fail":
 		fmt.Fprint(os.Stderr, "Not logged in")
+
+		return 1
+	}
+
+	return 0
+}
+
+// fakeClaudeAnswer plays Claude Code with stream-json input and output: it reads one user message, keeping its input
+// open as the real CLI does, then prints what mode asks for.
+func fakeClaudeAnswer(mode string) int {
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+
+	record, err := json.Marshal(recorded{Args: os.Args[1:], Stdin: line})
+	if err != nil {
+		return 2
+	}
+
+	_ = os.WriteFile(os.Getenv("NICHEGRAPH_FAKE_RECORD"), record, 0o600)
+
+	fmt.Println(`{"type":"system","subtype":"init"}`)
+	fmt.Println("a warning that is not JSON")
+
+	switch mode {
+	case "claude-answer":
+		for _, piece := range []string{"Nên chọn ", "ThinkPad T14", " [1]."} {
+			fmt.Printf(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,`+
+				`"delta":{"type":"text_delta","text":%q}}}`+"\n", piece)
+		}
+
+		fmt.Println(`{"type":"result","subtype":"success","is_error":false,"result":"Nên chọn ThinkPad T14 [1]."}`)
+	case "claude-answer-whole":
+		fmt.Println(`{"type":"result","subtype":"success","is_error":false,"result":"Không thread nào trả lời."}`)
+	case "claude-answer-error":
+		fmt.Println(`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"limit reached"}`)
+	case "claude-answer-exit":
+		fmt.Fprint(os.Stderr, "crashed")
 
 		return 1
 	}
@@ -286,6 +337,117 @@ func TestCLIFailureCarriesItsMessage(t *testing.T) { //nolint:paralleltest // t.
 	_, err := Plan(t.Context(), Codex{Path: os.Args[0]}, "q")
 	require.ErrorContains(t, err, "Not logged in")
 	assert.True(t, strings.HasPrefix(err.Error(), "planning the search: calling codex"))
+}
+
+// The answer prompt numbers the threads, keeps each within its budget, and shows the first and the last replies of a
+// long thread.
+func TestAnswerPromptNumbersAndCutsTheThreads(t *testing.T) {
+	t.Parallel()
+
+	replies := []string{"đầu 1", "đầu 2", "đầu 3", "đầu 4", "giữa", "cuối 1", "cuối 2", "cuối 3", "cuối 4"}
+	long := append([]string{"Mình cần laptop lập trình tầm 20 triệu"}, replies...)
+
+	prompt, err := AnswerPrompt("Laptop nào dưới 20 triệu?", []AnswerThread{
+		{Title: "Laptop lập trình 15tr", Started: time.Date(2023, 11, 12, 0, 0, 0, 0, time.UTC), Posts: long},
+		{Title: "Tư vấn laptop code", Posts: []string{strings.Repeat("dài ", 400)}},
+	})
+	require.NoError(t, err)
+
+	assert.Contains(t, prompt, "Laptop nào dưới 20 triệu?")
+	assert.Contains(t, prompt,
+		"[1] Laptop lập trình 15tr (2023-11-12)\nFirst post: Mình cần laptop lập trình tầm 20 triệu")
+	assert.Contains(t, prompt, "- đầu 4\n- cuối 1")
+	assert.NotContains(t, prompt, "giữa", "a long thread shows its first and last replies")
+	assert.Contains(t, prompt, "[2] Tư vấn laptop code\nFirst post: dài")
+	assert.Less(t, strings.Count(prompt, "dài"), 200, "a long first post is cut")
+	assert.NotContains(t, prompt, "{{", "every placeholder is filled")
+}
+
+// Claude Code gets one user message on its stream-json input and the answer comes back piece by piece; the flags keep
+// the person's settings, MCP servers, skills and tools out, as for the JSON calls.
+func TestClaudeCodeStreamsTheAnswer(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in parallel.
+	record := useFakeCLI(t, "claude-answer")
+
+	var pieces []string
+
+	text, err := ClaudeCode{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "the prompt", nil },
+		func(p string) { pieces = append(pieces, p) })
+	require.NoError(t, err)
+	assert.Equal(t, "Nên chọn ThinkPad T14 [1].", text)
+	assert.Equal(t, []string{"Nên chọn ", "ThinkPad T14", " [1]."}, pieces)
+
+	r := readRecord(t, record)
+
+	var message struct {
+		Type    string `json:"type"`
+		Message struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+
+	require.NoError(t, json.Unmarshal([]byte(r.Stdin), &message))
+	assert.Equal(t, "user", message.Type)
+	assert.Equal(t, "the prompt", message.Message.Content)
+
+	assert.Equal(t, "stream-json", after(r.Args, "--input-format"))
+	assert.Equal(t, "stream-json", after(r.Args, "--output-format"))
+
+	for _, flag := range []string{
+		"-p", "--verbose", "--include-partial-messages", "--strict-mcp-config", "--disable-slash-commands",
+		"--no-session-persistence",
+	} {
+		assert.Contains(t, r.Args, flag)
+	}
+
+	assert.Empty(t, after(r.Args, "--setting-sources"))
+	assert.Empty(t, after(r.Args, "--tools"))
+}
+
+// An answer that comes only as the result is given whole; an error result, a process that stops without a result and
+// a prompt that cannot be made each end the call with an error.
+func TestClaudeCodeAnswerEndings(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in parallel.
+	useFakeCLI(t, "claude-answer-whole")
+
+	var whole string
+
+	text, err := ClaudeCode{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "p", nil },
+		func(p string) { whole += p })
+	require.NoError(t, err)
+	assert.Equal(t, "Không thread nào trả lời.", text)
+	assert.Equal(t, text, whole)
+
+	useFakeCLI(t, "claude-answer-error")
+
+	_, err = ClaudeCode{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "p", nil }, func(string) {})
+	require.ErrorContains(t, err, "limit reached")
+
+	useFakeCLI(t, "claude-answer-exit")
+
+	_, err = ClaudeCode{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "p", nil }, func(string) {})
+	require.ErrorIs(t, err, ErrInvalidAnswer)
+
+	useFakeCLI(t, "claude-answer")
+
+	noThreads := errors.New("no thread")
+
+	_, err = ClaudeCode{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "", noThreads },
+		func(string) {})
+	require.ErrorIs(t, err, noThreads)
+}
+
+// Codex answers in one piece, through a schema with one field.
+func TestCodexAnswersWhole(t *testing.T) { //nolint:paralleltest // t.Setenv cannot run in parallel.
+	record := useFakeCLI(t, "codex-answer")
+
+	var pieces []string
+
+	text, err := Codex{Path: os.Args[0]}.Answer(t.Context(), func() (string, error) { return "the prompt", nil },
+		func(p string) { pieces = append(pieces, p) })
+	require.NoError(t, err)
+	assert.Equal(t, "Nên chọn ThinkPad [1].", text)
+	assert.Equal(t, []string{text}, pieces)
+	assert.Contains(t, readRecord(t, record).Stdin, "the prompt")
 }
 
 // after returns the argument that follows flag.

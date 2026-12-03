@@ -24,6 +24,10 @@ type Runtime interface {
 	Name() string
 	// Run sends the prompt and returns the model's JSON answer, which it asks to match schema.
 	Run(ctx context.Context, prompt string, schema []byte) ([]byte, error)
+	// Answer writes a plain-text answer (issue #52). It may start its process before the prompt is ready: prompt
+	// blocks until the threads are read, and its error ends the call. onText gets the answer piece by piece as the
+	// model writes it, or whole when the Runtime does not stream; the whole text is returned.
+	Answer(ctx context.Context, prompt func() (string, error), onText func(string)) (string, error)
 }
 
 // ErrInvalidAnswer is returned when the model's answer is not JSON that matches the schema (screen 08 in Figma).
