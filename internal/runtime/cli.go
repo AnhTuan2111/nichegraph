@@ -350,6 +350,7 @@ func runCLI(ctx context.Context, path string, args []string, prompt, dir string)
 	}
 
 	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // The executable is the Runtime the person chose.
+	HideConsole(cmd)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(prompt)
 
