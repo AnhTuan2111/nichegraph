@@ -107,6 +107,24 @@ func TestVozTitlesOncePerThreadAndPastTheOnesHeld(t *testing.T) {
 	assert.ElementsMatch(t, []int64{4, 5, 6}, threadIDs(found), "the words query leaves them out too")
 }
 
+// Threads taken out of the index are no longer found; an empty list removes nothing.
+func TestRemoveVozTitles(t *testing.T) {
+	t.Parallel()
+
+	s, _ := open(t)
+
+	require.NoError(t, s.AddVozTitles(t.Context(), []store.VozTitle{
+		{ThreadID: 1, Title: "laptop lap trinh"}, {ThreadID: 2, Title: "laptop lap trinh"},
+		{ThreadID: 3, Title: "laptop lap trinh"},
+	}))
+	require.NoError(t, s.RemoveVozTitles(t.Context(), nil))
+	require.NoError(t, s.RemoveVozTitles(t.Context(), []int64{3, 1}))
+
+	found, err := s.SearchVozTitles(t.Context(), []string{"laptop"}, 10, nil)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{2}, threadIDs(found))
+}
+
 // One Run at a time builds or refreshes the shared title index; a Run that gives up waiting gets its context's error.
 func TestLockVozIndex(t *testing.T) {
 	t.Parallel()

@@ -223,6 +223,16 @@ func (w *work) check(ctx context.Context) {
 		return
 	}
 
+	removed := make([]int64, 0, len(gone))
+	for id := range gone {
+		removed = append(removed, id)
+	}
+
+	// A gone thread leaves the title index too, so no Run reads it again (CodeRabbit on #50).
+	if err := w.Store.RemoveVozTitles(ctx, removed); err != nil {
+		w.publish(Event{Step: StepCheck, Message: err.Error()})
+	}
+
 	w.publish(Event{Step: StepCheck, Done: len(ids), Total: len(ids), Message: fmt.Sprintf("%d deleted", len(gone))})
 }
 
@@ -418,13 +428,15 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, er
 
 // read reads the threads, readers at a time, and returns them in the order given. A thread that fails or is gone is
 // reported and left out, and the Run fails only when not one thread could be read and Voz failed on at least one, as
-// a Run failed only when every search failed before (issue #5).
+// a Run failed only when every search failed before (issue #5). A gone thread leaves the title index, so later Runs
+// reach the threads ranked after it instead of reading it again (CodeRabbit on #50).
 func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
 		done   int
 		failed error
+		gone   []int64
 		out    = make([]*thread, len(ids))
 		jobs   = make(chan int)
 	)
@@ -444,10 +456,13 @@ func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
 				message := ""
 
 				switch {
+				case errors.Is(err, voz.ErrGone):
+					message = err.Error()
+					gone = append(gone, ids[i])
 				case err != nil:
 					message = err.Error()
 
-					if failed == nil && !errors.Is(err, voz.ErrGone) {
+					if failed == nil {
 						failed = err
 					}
 				case len(t.Posts) > 0:
@@ -473,6 +488,10 @@ func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
 
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("reading threads: %w", err)
+	}
+
+	if err := w.Store.RemoveVozTitles(ctx, gone); err != nil {
+		w.publish(Event{Step: StepRead, Message: err.Error()})
 	}
 
 	threads := make([]thread, 0, len(ids))

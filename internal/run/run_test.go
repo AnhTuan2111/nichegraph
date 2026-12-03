@@ -358,6 +358,7 @@ func TestIndexIsBuiltOnceThenRefreshedFromItsLastPart(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
+	f.rt.plan = runtime.PlanResult{Queries: []string{"xe đạp điện"}} // no title holds it: this test is about the index
 	f.source.parts = [][]voz.Title{
 		{{ThreadID: 1, Title: "xin review homestay tam dao"}},
 		{{ThreadID: 2, Title: "laptop lap trinh"}},
@@ -500,6 +501,38 @@ func TestTwoTopicsBuildTheIndexOnce(t *testing.T) {
 	assert.Equal(t, []int{0}, f.source.titleFrom, "the sitemap is read once")
 }
 
+// Threads that answer 404 when read leave the title index, so the next Run reaches the threads ranked after them
+// instead of reading the gone ones again (CodeRabbit on #50).
+func TestGoneThreadsLeaveTheIndex(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.rt.plan = runtime.PlanResult{Queries: []string{"laptop lập trình"}}
+
+	for id := int64(1); id <= 3; id++ {
+		f.source.add(id, "laptop lập trình", first(id, "a", "x"))
+	}
+
+	for id := int64(101); id <= 100+perKeyword; id++ {
+		f.source.add(id, "laptop lập trình") // listed, newer, and gone from the forum
+	}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "q1")
+	require.NoError(t, err, "gone threads are not Voz failing")
+	assert.Len(t, f.source.read, perKeyword)
+	assert.NotContains(t, f.source.read, int64(3))
+
+	f.source.read = nil
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q2")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{1, 2, 3}, f.source.read)
+
+	posts, err := f.store.ListPosts(t.Context(), f.topicID)
+	require.NoError(t, err)
+	assert.Len(t, posts, 3)
+}
+
 // A keyword whose best threads the Topic read in an earlier Run brings the threads ranked after them
 // (CodeRabbit on #50).
 func TestSearchBringsThreadsPastTheOnesRead(t *testing.T) {
@@ -635,14 +668,21 @@ func TestCheckDeletesGoneThreads(t *testing.T) {
 	assert.Empty(t, f.source.checked, "checked less than 48 hours ago")
 
 	f.now = f.now.Add(2 * time.Hour)
+	f.source.read = nil
 	_, err = f.runner.Run(t.Context(), f.topicID, "q3")
 	require.NoError(t, err)
 	assert.Equal(t, []int64{100, 200}, f.source.checked)
+	assert.Empty(t, f.source.read, "the gone thread left the title index, so the search does not find it again")
 
 	posts, err := f.store.ListPosts(t.Context(), f.topicID)
 	require.NoError(t, err)
 	require.Len(t, posts, 1)
 	assert.Equal(t, "voz:200:1", posts[0].SourceID)
+
+	found, err := f.store.SearchVozTitles(t.Context(), []string{"homestay", "tam", "dao"}, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, int64(200), found[0].ThreadID)
 
 	entities, err := f.store.ListEntities(t.Context(), f.topicID)
 	require.NoError(t, err)

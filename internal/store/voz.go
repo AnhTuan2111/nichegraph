@@ -90,6 +90,27 @@ func addVozTitles(ctx context.Context, tx *sql.Tx, titles []VozTitle) error {
 	return nil
 }
 
+// RemoveVozTitles takes threads out of the title index. A Run removes the threads Voz answered 404 for, so later
+// searches reach the threads ranked after them instead of reading the gone ones again (CodeRabbit on #50). A thread
+// removed is not found again if Voz shows it later: a refresh adds only threads newer than the last it read.
+func (s *Store) RemoveVozTitles(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return fmt.Errorf("encoding the threads to remove: %w", err)
+	}
+
+	if _, err := s.sql.ExecContext(ctx, `DELETE FROM voz_titles WHERE rowid IN (SELECT value FROM json_each(?))`,
+		string(encoded)); err != nil {
+		return fmt.Errorf("removing threads from the Voz title index: %w", err)
+	}
+
+	return nil
+}
+
 // SearchVozTitles returns at most limit threads for a keyword already folded into words (voz.Fold), leaving out the
 // threads in skip: first those whose title holds the words as a phrase, then, when that finds fewer than limit, those
 // holding all the words anywhere. Each group is ranked by BM25, then newest first. The threads in skip are left out
