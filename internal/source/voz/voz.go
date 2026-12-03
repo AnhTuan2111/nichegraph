@@ -144,7 +144,7 @@ func sameTarget(req *http.Request, via []*http.Request) error {
 	}
 
 	asked, to := threadRoute.FindStringSubmatch(from.Path), threadRoute.FindStringSubmatch(req.URL.Path)
-	if asked != nil && to != nil && asked[1] == to[1] && pageOf(to) <= pageOf(asked) {
+	if asked != nil && to != nil && asked[1] == to[1] && pageOf(to) >= 1 && pageOf(to) <= pageOf(asked) {
 		return nil
 	}
 
@@ -254,6 +254,12 @@ func (c *Client) Thread(ctx context.Context, id int64) (Thread, error) {
 
 	for n := max(2, first.pages-MaxPages+2); n <= first.pages; n++ {
 		p, err := c.page(ctx, id, n)
+		if errors.Is(err, ErrGone) {
+			// Page 1 was read, so the thread is there: a later page that answers 404 fails this read without
+			// counting the thread as gone, and the next Run reads it again (CodeRabbit on #50).
+			return Thread{}, fmt.Errorf("%w: thread %d page %d answered 404 after page 1 was read", ErrUnavailable, id, n)
+		}
+
 		if err != nil {
 			return Thread{}, err
 		}

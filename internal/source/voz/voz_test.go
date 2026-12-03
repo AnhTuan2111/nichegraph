@@ -249,6 +249,7 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 			"/t/7/":  "/t/khac.8/",
 			"/t/9/":  "http://example.invalid/t/9/",
 			"/t/15/": "/t/15/page-2", // page 1 answered by a later page (CodeRabbit on #50)
+			"/t/17/": "/t/17/page-0", // a page number Voz never writes
 		},
 	}
 	c, _ := newClient(t, s)
@@ -257,7 +258,7 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 	require.NoError(t, err, "Voz writes the slug before the id")
 	assert.Equal(t, "voz:5:1", th.Posts[0].ID)
 
-	for _, id := range []int64{6, 7, 9, 15} {
+	for _, id := range []int64{6, 7, 9, 15, 17} {
 		_, err := c.Thread(t.Context(), id)
 		require.ErrorContains(t, err, "a redirect this client does not follow", "thread %d", id)
 	}
@@ -327,6 +328,21 @@ func TestThreadLinksPostsToThePageVozSent(t *testing.T) {
 	require.Len(t, th.Posts, 2)
 	assert.True(t, strings.HasSuffix(th.Posts[1].Link, "/t/16/page-2#post-22"), th.Posts[1].Link)
 	assert.Equal(t, []string{"/t/16/", "/t/16/page-3", "/t/16/page-2"}, s.asked)
+}
+
+// A later page that answers 404 after page 1 was read fails the read without making the thread gone, so it is neither
+// skipped as deleted nor taken out of the title index (CodeRabbit on #50).
+func TestThreadWithAMissingLaterPageIsNotGone(t *testing.T) {
+	t.Parallel()
+
+	s := &server{pages: map[string]string{
+		"/t/18/": threadPage("Laptop sinh viên", "Tư vấn cấu hình", 2, testPost{"1", "a", "hỏi", 1}),
+	}}
+	c, _ := newClient(t, s)
+
+	_, err := c.Thread(t.Context(), 18)
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NotErrorIs(t, err, ErrGone)
 }
 
 // A 404 is a gone thread even when its body breaks off: the status decides before the body is read.
