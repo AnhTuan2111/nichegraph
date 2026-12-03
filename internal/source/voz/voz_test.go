@@ -205,6 +205,27 @@ func TestTitlesAsksOnlyForSitemaps(t *testing.T) {
 	assert.Equal(t, []string{"/sitemap.xml"}, s.asked)
 }
 
+// A sitemap part that redirects to another part is not read in its place (CodeRabbit on #50).
+func TestTitlesRefusesARedirectToAnotherPart(t *testing.T) {
+	t.Parallel()
+
+	s := &server{
+		pages: map[string]string{
+			"/sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+				`<sitemap><loc>https://voz.vn/sitemap-1.xml</loc></sitemap>` +
+				`<sitemap><loc>https://voz.vn/sitemap-2.xml</loc></sitemap></sitemapindex>`,
+			"/sitemap-2.xml": `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+				`<url><loc>https://voz.vn/t/laptop-lap-trinh-15tr.874570/</loc></url></urlset>`,
+		},
+		redirect: map[string]string{"/sitemap-1.xml": "/sitemap-2.xml"},
+	}
+	c, _ := newClient(t, s)
+
+	err := c.Titles(t.Context(), 0, func(int, int, []Title) error { return nil })
+	require.ErrorContains(t, err, "not the same sitemap or thread")
+	assert.Equal(t, []string{"/sitemap.xml", "/sitemap-1.xml"}, s.asked)
+}
+
 // A redirect is followed only to a page of the same thread on the same host; anywhere else the read fails without
 // asking for it, and a check does not count such a thread as gone (CodeRabbit on #50).
 func TestRedirectsStayOnTheSameThread(t *testing.T) {
@@ -262,6 +283,18 @@ func TestThreadSkipsPostsReadBefore(t *testing.T) {
 	}
 
 	assert.Equal(t, []string{"voz:11:1", "voz:11:2"}, ids)
+}
+
+// A page that answers 200 without the thread's first post is not the thread, so the check fails instead of counting it
+// as there (CodeRabbit on #50).
+func TestGoneNeedsTheThreadsFirstPost(t *testing.T) {
+	t.Parallel()
+
+	s := &server{pages: map[string]string{"/t/13/": `<!DOCTYPE html><html><body>Diễn đàn đang bảo trì</body></html>`}}
+	c, _ := newClient(t, s)
+
+	_, err := c.Gone(t.Context(), []int64{13})
+	require.ErrorContains(t, err, "page 1 holds no first post")
 }
 
 // A 404 is a gone thread even when its body breaks off: the status decides before the body is read.

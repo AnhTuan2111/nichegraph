@@ -118,17 +118,17 @@ var (
 	threadRoute  = regexp.MustCompile(`^/t/(?:[^/]*\.)?(\d+)/(?:page-\d+)?$`)
 )
 
-// sameTarget lets a request follow a redirect only on the same host and to the same thing: a sitemap to a sitemap, a
-// thread's page to a page of the same thread, as Voz sends /t/<id>/ to /t/<slug>.<id>/ and a page past the last to the
-// last. Any other redirect is not followed, and the request fails on it, so no request goes to a path robots.txt
-// disallows and no thread is read in place of another (CodeRabbit on #50).
+// sameTarget lets a request follow a redirect only on the same host and to the same thing: a sitemap to the same
+// sitemap, a thread's page to a page of the same thread, as Voz sends /t/<id>/ to /t/<slug>.<id>/ and a page past the
+// last to the last. Any other redirect is not followed, and the request fails on it, so no request goes to a path
+// robots.txt disallows and no part or thread is read in place of another (CodeRabbit on #50).
 func sameTarget(req *http.Request, via []*http.Request) error {
 	from := via[0].URL
 	if len(via) >= maxRedirects || req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
 		return http.ErrUseLastResponse
 	}
 
-	if sitemapRoute.MatchString(from.Path) && sitemapRoute.MatchString(req.URL.Path) {
+	if sitemapRoute.MatchString(from.Path) && req.URL.Path == from.Path {
 		return nil
 	}
 
@@ -268,7 +268,8 @@ func (c *Client) Thread(ctx context.Context, id int64) (Thread, error) {
 }
 
 // Gone returns which of the threads answer 404 now. A thread that fails otherwise fails the whole check, so a check
-// is never taken as done when Voz did not answer (ADR on reading Voz, decision 4).
+// is never taken as done when Voz did not answer (ADR on reading Voz, decision 4); so does a page that answers but holds
+// no first post, which is not the thread (CodeRabbit on #50).
 func (c *Client) Gone(ctx context.Context, ids []int64) (map[int64]bool, error) {
 	var (
 		mu    sync.Mutex
@@ -283,7 +284,10 @@ func (c *Client) Gone(ctx context.Context, ids []int64) (map[int64]bool, error) 
 		go func() {
 			defer wg.Done()
 
-			_, err := c.get(ctx, threadPath(id, 1))
+			p, err := c.page(ctx, id, 1)
+			if err == nil && !p.opening {
+				err = errors.New("page 1 holds no first post")
+			}
 
 			mu.Lock()
 			defer mu.Unlock()
