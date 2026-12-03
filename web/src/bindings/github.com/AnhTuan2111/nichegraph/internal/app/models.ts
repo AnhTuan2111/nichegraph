@@ -9,6 +9,7 @@ export interface AnswerSource {
     "threadId": number;
     "title": string;
     "link": string;
+    "postedAt": number;
 }
 
 /**

@@ -26,8 +26,9 @@ const vi = {
   stoppedAt: (n: number, step: string) => `Lần ${n}: dừng ở bước ${step}`,
   sourceDown: (n: number) => `Lần ${n}: Voz không trả lời`,
   steps: {
-    plan: "Lập kế hoạch",
     search: "Tìm thread",
+    answer: "Trả lời",
+    read: "Chọn bài trả lời câu hỏi",
     flag: "Đánh dấu quảng cáo",
     extract: "Rút ý từ bài viết",
     merge: "Gộp vào graph",
@@ -91,6 +92,16 @@ const vi = {
   cancel: "Huỷ",
   delete: "Xoá",
   error: "Có lỗi",
+  // Figma section "7 Fast answer", screens 03c and 04c (issue #52).
+  answerTitle: "Câu trả lời",
+  writing: "đang viết",
+  answering: "đang trả lời",
+  buildingGraph: (done: number, total: number) => `dựng graph ${done}/${total}`,
+  answerMeta: (threads: number, seconds: number) => `${threads} thread, ${seconds} giây`,
+  threadCount: (n: number) => `${n} thread`,
+  sources: "Nguồn",
+  noThreads: "Voz chưa có thread nào khớp với câu hỏi này.",
+  graphAfterAnswer: "Graph dựng tiếp sau câu trả lời.",
 }
 
 type Strings = typeof vi
@@ -118,8 +129,9 @@ const en: Strings = {
   stoppedAt: (n, step) => `Run ${n}: stopped at ${step}`,
   sourceDown: (n) => `Run ${n}: Voz did not answer`,
   steps: {
-    plan: "Plan",
     search: "Find threads",
+    answer: "Answer",
+    read: "Pick the posts that answer the question",
     flag: "Flag advertising",
     extract: "Take claims from posts",
     merge: "Merge into the graph",
@@ -182,6 +194,15 @@ const en: Strings = {
   cancel: "Cancel",
   delete: "Delete",
   error: "Error",
+  answerTitle: "Answer",
+  writing: "writing",
+  answering: "answering",
+  buildingGraph: (done, total) => `building the graph ${done}/${total}`,
+  answerMeta: (threads, seconds) => `${threads} ${threads === 1 ? "thread" : "threads"}, ${seconds} s`,
+  threadCount: (n) => (n === 1 ? "1 thread" : `${n} threads`),
+  sources: "Sources",
+  noThreads: "No Voz thread matches this question yet.",
+  graphAfterAnswer: "The graph comes after the answer.",
 }
 
 export type Language = "vi" | "en"

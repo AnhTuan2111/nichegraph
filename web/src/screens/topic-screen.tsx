@@ -1,15 +1,18 @@
 import { useEffect, useMemo, useState } from "react"
 
+import { AnswerPanel } from "@/components/answer-panel"
 import { Composer, type RuntimeID } from "@/components/composer"
 import { EntityPanel, TypeChip } from "@/components/entity-panel"
 import { RunsMenu, type Progress } from "@/components/runs-menu"
 import * as api from "@/data/api"
 import { GraphView } from "@/graph/graph-view"
 import { useStrings } from "@/i18n"
+import { cn } from "@/lib/utils"
 
 // Screens 03 to 08 (Figma section "2 Topic" and "4 Run errors"): the header with the Topic's title and figures, the
 // type filters, the Runs menu at the right, the graph filling the pane over a dotted background, the node panel at the
-// right when a node is selected, a banner when Voz does not answer, and the composer floating at the bottom.
+// right when a node is selected, a banner when Voz does not answer, and the composer floating at the bottom. The latest
+// Run's answer stands at the left over the graph (screens 03c and 04c, issue #52).
 function TopicScreen({
   topicID,
   version,
@@ -88,12 +91,25 @@ function TopicScreen({
   const latestProgress = latest ? progress.get(latest.id) : undefined
   const runNumber = runs.length
 
+  // The answer: the stored one once the Run has written it, the pieces sent so far while it is being written.
+  const answered = Boolean(latest?.answered || latestProgress?.answered)
+  const answerText = latest?.answered ? latest.answer : (latestProgress?.answer ?? "")
+  const answerSources = latest?.answered ? (latest.sources ?? []) : (latestProgress?.sources ?? [])
+  const answerStopped = !answered && (latest?.status === "failed" || Boolean(latestProgress?.failed))
+  const writing = !answered && !answerStopped && latest?.status === "running"
+  const showAnswer = Boolean(latest) && (answered || answerSources.length > 0 || answerText !== "")
+  let answerStatus = writing ? t.writing : answerStopped ? t.stopped : ""
+  if (latest?.answered) {
+    answerStatus = t.answerMeta(answerSources.length, Math.max(1, Math.round((latest.answeredAt - latest.startedAt) / 1000)))
+  }
+
   let runLabel = ""
   if (latest) {
     if (latestProgress?.failed && latestProgress.sourceBusy) runLabel = t.sourceDown(runNumber)
+    else if (latest.status === "running" && latestProgress && !answered) runLabel = `${t.runShort(runNumber)}: ${t.answering}`
     else if (latest.status === "running" && latestProgress) {
       const [tDone, tTotal] = latestProgress.threads
-      runLabel = `${t.runShort(runNumber)}: ${tTotal ? t.threadsOf(tDone, tTotal) : t.postsCount(latestProgress.posts)}`
+      runLabel = `${t.runShort(runNumber)}: ${tTotal ? t.buildingGraph(tDone, tTotal) : t.postsCount(latestProgress.posts)}`
     } else if (latest.status === "failed") runLabel = `${t.runShort(runNumber)}: ${t.stopped}`
     else runLabel = `${t.runShort(runNumber)}: ${t.postsCount(topic?.posts ?? 0)}`
   }
@@ -147,8 +163,13 @@ function TopicScreen({
 
       <div className="relative min-h-0 flex-1">
         {empty ? (
-          <p className="absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground">
-            {t.graphSoon}
+          <p
+            className={cn(
+              "absolute inset-0 flex items-center justify-center text-[13px] text-muted-foreground",
+              showAnswer && "pl-[440px]",
+            )}
+          >
+            {showAnswer ? t.graphAfterAnswer : t.graphSoon}
           </p>
         ) : (
           <GraphView
@@ -159,6 +180,20 @@ function TopicScreen({
             adLabel={t.adShort}
             onSelect={setSelected}
           />
+        )}
+        {showAnswer && latest && (
+          <div className="pointer-events-none absolute top-3 bottom-24 left-5 z-10 flex">
+            <div className="pointer-events-auto flex max-h-full">
+              <AnswerPanel
+                question={latest.question}
+                text={answerText}
+                sources={answerSources}
+                status={answerStatus}
+                live={writing}
+                empty={answered && answerText.trim() === ""}
+              />
+            </div>
+          </div>
         )}
         {/* Only the loaded entity that matches the selection is shown, never the one before it (CodeRabbit on #17). */}
         {selected && entity && entity.id === entityRef && (
