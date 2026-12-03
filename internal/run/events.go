@@ -30,6 +30,8 @@ type AnswerSource struct {
 	ThreadID int64  `json:"thread_id"`
 	Title    string `json:"title"`
 	Link     string `json:"link"`
+	// PostedAt is when the thread's first post was written, Unix milliseconds.
+	PostedAt int64 `json:"posted_at"`
 }
 
 // Event is one piece of a Run's progress: the step, how far it is (Done of Total, when it counts), and a short

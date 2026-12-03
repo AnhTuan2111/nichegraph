@@ -160,12 +160,12 @@ func TestMigrationAddsTheAnswer(t *testing.T) {
 
 	_, err = conn.ExecContext(t.Context(), `
 		UPDATE runs SET answer = 'Nên chọn ThinkPad [1].', answered_at = 2 WHERE id = 1;
-		INSERT INTO answer_sources (run_id, number, thread_id, title, link)
-		VALUES (1, 1, 874570, 'Laptop', 'https://voz.vn/t/874570/');`)
+		INSERT INTO answer_sources (run_id, number, thread_id, title, link, posted_at)
+		VALUES (1, 1, 874570, 'Laptop', 'https://voz.vn/t/874570/', 1);`)
 	require.NoError(t, err)
 
-	_, err = conn.ExecContext(t.Context(), `INSERT INTO answer_sources (run_id, number, thread_id, title, link)
-		VALUES (1, 0, 1, 't', 'l')`)
+	_, err = conn.ExecContext(t.Context(), `INSERT INTO answer_sources (run_id, number, thread_id, title, link, posted_at)
+		VALUES (1, 0, 1, 't', 'l', 1)`)
 	require.Error(t, err, "sources are numbered from 1")
 
 	_, err = p.DownTo(t.Context(), 6)

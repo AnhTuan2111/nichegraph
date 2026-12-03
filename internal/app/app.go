@@ -249,6 +249,7 @@ type AnswerSource struct {
 	ThreadID int64  `json:"threadId"`
 	Title    string `json:"title"`
 	Link     string `json:"link"`
+	PostedAt int64  `json:"postedAt"`
 }
 
 // TopicDetail is a Topic with its Runs, newest first, whether one is going, and how many Posts and Authors it holds
@@ -339,7 +340,7 @@ func (s *Service) GetTopic(ctx context.Context, id int64) (TopicDetail, error) {
 
 			for _, src := range sources {
 				run.Sources = append(run.Sources, AnswerSource{
-					Number: src.Number, ThreadID: src.ThreadID, Title: src.Title, Link: src.Link,
+					Number: src.Number, ThreadID: src.ThreadID, Title: src.Title, Link: src.Link, PostedAt: src.PostedAt,
 				})
 			}
 		}

@@ -13,6 +13,8 @@ CREATE TABLE answer_sources (
     thread_id INTEGER NOT NULL,
     title     TEXT    NOT NULL,
     link      TEXT    NOT NULL,
+    -- posted_at is when the thread's first post was written, Unix milliseconds.
+    posted_at INTEGER NOT NULL,
     PRIMARY KEY (run_id, number)
 ) STRICT;
 

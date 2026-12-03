@@ -164,7 +164,7 @@ func TestStartTopicRunsAndShowsTheGraph(t *testing.T) {
 	assert.Equal(t, "Mây Homestay sạch [1].", detail.Runs[0].Answer)
 	require.Len(t, detail.Runs[0].Sources, 1)
 	assert.Equal(t, AnswerSource{
-		Number: 1, ThreadID: 1, Title: "Mây Homestay ở Tam Đảo", Link: "https://voz.vn/t/1/#post-1",
+		Number: 1, ThreadID: 1, Title: "Mây Homestay ở Tam Đảo", Link: "https://voz.vn/t/1/#post-1", PostedAt: 10000,
 	}, detail.Runs[0].Sources[0])
 
 	assert.Equal(t, int64(2), detail.Posts)

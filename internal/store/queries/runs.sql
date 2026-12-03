@@ -41,8 +41,8 @@ SET answer = ?, answered_at = ?
 WHERE id = ?;
 
 -- name: AddAnswerSource :exec
-INSERT INTO answer_sources (run_id, number, thread_id, title, link)
-VALUES (?, ?, ?, ?, ?);
+INSERT INTO answer_sources (run_id, number, thread_id, title, link, posted_at)
+VALUES (?, ?, ?, ?, ?, ?);
 
 -- name: ListAnswerSources :many
 -- The threads a Run's answer cites, in the order of their numbers.

@@ -64,7 +64,7 @@ func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, 
 	rows := make([]db.AddAnswerSourceParams, 0, len(sources))
 	for _, s := range sources {
 		rows = append(rows, db.AddAnswerSourceParams{
-			Number: int64(s.Number), ThreadID: s.ThreadID, Title: s.Title, Link: s.Link,
+			Number: int64(s.Number), ThreadID: s.ThreadID, Title: s.Title, Link: s.Link, PostedAt: s.PostedAt,
 		})
 	}
 
@@ -166,6 +166,7 @@ func (w *work) answerThreads(ctx context.Context, read *[]voz.Thread, sources *[
 			threads = append(threads, *stored[i])
 			*sources = append(*sources, AnswerSource{
 				Number: len(threads), ThreadID: titles[i].ThreadID, Title: stored[i].Title, Link: links[i],
+				PostedAt: stored[i].Started.UnixMilli(),
 			})
 		case found[i] != nil:
 			t := *found[i]
@@ -173,6 +174,7 @@ func (w *work) answerThreads(ctx context.Context, read *[]voz.Thread, sources *[
 			*read = append(*read, t)
 			*sources = append(*sources, AnswerSource{
 				Number: len(threads), ThreadID: t.ID, Title: t.Title, Link: t.Posts[0].Link,
+				PostedAt: t.Posts[0].CreatedAt.UnixMilli(),
 			})
 		}
 	}

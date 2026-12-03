@@ -14,6 +14,7 @@ type AnswerSource struct {
 	ThreadID int64
 	Title    string
 	Link     string
+	PostedAt int64
 }
 
 type Author struct {

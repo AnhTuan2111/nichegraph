@@ -11,8 +11,8 @@ import (
 )
 
 const addAnswerSource = `-- name: AddAnswerSource :exec
-INSERT INTO answer_sources (run_id, number, thread_id, title, link)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO answer_sources (run_id, number, thread_id, title, link, posted_at)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type AddAnswerSourceParams struct {
@@ -21,6 +21,7 @@ type AddAnswerSourceParams struct {
 	ThreadID int64
 	Title    string
 	Link     string
+	PostedAt int64
 }
 
 func (q *Queries) AddAnswerSource(ctx context.Context, arg AddAnswerSourceParams) error {
@@ -30,6 +31,7 @@ func (q *Queries) AddAnswerSource(ctx context.Context, arg AddAnswerSourceParams
 		arg.ThreadID,
 		arg.Title,
 		arg.Link,
+		arg.PostedAt,
 	)
 	return err
 }
@@ -118,7 +120,7 @@ func (q *Queries) GetRun(ctx context.Context, id int64) (Run, error) {
 }
 
 const listAnswerSources = `-- name: ListAnswerSources :many
-SELECT run_id, number, thread_id, title, link FROM answer_sources
+SELECT run_id, number, thread_id, title, link, posted_at FROM answer_sources
 WHERE run_id = ?
 ORDER BY number
 `
@@ -139,6 +141,7 @@ func (q *Queries) ListAnswerSources(ctx context.Context, runID int64) ([]AnswerS
 			&i.ThreadID,
 			&i.Title,
 			&i.Link,
+			&i.PostedAt,
 		); err != nil {
 			return nil, err
 		}

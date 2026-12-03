@@ -187,7 +187,7 @@ func TestSaveAnswer(t *testing.T) {
 	require.NoError(t, err)
 
 	require.NoError(t, s.SaveAnswer(t.Context(), run.ID, "Nên chọn ThinkPad [1].", 5, []db.AddAnswerSourceParams{
-		{Number: 1, ThreadID: 874570, Title: "Laptop lập trình 15tr", Link: "https://voz.vn/t/874570/#post-1"},
+		{Number: 1, ThreadID: 874570, Title: "Laptop lập trình 15tr", Link: "https://voz.vn/t/874570/#post-1", PostedAt: 7},
 	}))
 
 	got, err := s.GetRun(t.Context(), run.ID)
@@ -199,6 +199,7 @@ func TestSaveAnswer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []db.AnswerSource{{
 		RunID: run.ID, Number: 1, ThreadID: 874570, Title: "Laptop lập trình 15tr", Link: "https://voz.vn/t/874570/#post-1",
+		PostedAt: 7,
 	}}, sources)
 
 	other, err := s.CreateTopic(t.Context(), db.CreateTopicParams{Title: "Xe", CreatedAt: 2})

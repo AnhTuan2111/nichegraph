@@ -108,6 +108,7 @@ func TestAnswerUsesHeldThreads(t *testing.T) {
 	require.Len(t, sources, 1)
 	assert.Equal(t, "Homestay Tam Đảo", sources[0].Title)
 	assert.Equal(t, "https://voz.vn/t/100/#post-1", sources[0].Link)
+	assert.Equal(t, int64(1000), sources[0].PostedAt, "the first post's time, as the store holds it")
 }
 
 // When the title index finds no thread for the question, the answer is empty and the model is not called; the graph
