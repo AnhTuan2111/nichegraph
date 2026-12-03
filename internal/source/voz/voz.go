@@ -111,17 +111,28 @@ func New(httpClient *http.Client, baseURL, userAgent string) *Client {
 }
 
 // sitemapRoute and threadRoute are the paths the client reads, all allowed to every agent by robots.txt (read on
-// 2026-12-02): the sitemap index and its parts, and a thread's pages, which Voz also writes with the thread's slug
-// before its id (/t/<slug>.<id>/page-<n>).
+// 2026-12-02): the sitemap index and its parts (letters, digits, "-" and "_" only, so nothing in a name can turn into a
+// query or another path once requested), and a thread's pages, which Voz also writes with the thread's slug before its
+// id (/t/<slug>.<id>/page-<n>); threadRoute captures the id and the page number.
 var (
-	sitemapRoute = regexp.MustCompile(`^/sitemap[^/]*\.xml$`)
-	threadRoute  = regexp.MustCompile(`^/t/(?:[^/]*\.)?(\d+)/(?:page-\d+)?$`)
+	sitemapRoute = regexp.MustCompile(`^/sitemap[\w-]*\.xml$`)
+	threadRoute  = regexp.MustCompile(`^/t/(?:[^/]*\.)?(\d+)/(?:page-(\d+))?$`)
 )
 
+// pageOf is the page number in a threadRoute match: 1 when the path names no page.
+func pageOf(m []string) int {
+	if n, err := strconv.Atoi(m[2]); err == nil {
+		return n
+	}
+
+	return 1
+}
+
 // sameTarget lets a request follow a redirect only on the same host and to the same thing: a sitemap to the same
-// sitemap, a thread's page to a page of the same thread, as Voz sends /t/<id>/ to /t/<slug>.<id>/ and a page past the
-// last to the last. Any other redirect is not followed, and the request fails on it, so no request goes to a path
-// robots.txt disallows and no part or thread is read in place of another (CodeRabbit on #50).
+// sitemap, a thread's page to the same or an earlier page of the same thread, as Voz sends /t/<id>/ to
+// /t/<slug>.<id>/ and a page past the last to the last. Any other redirect is not followed, and the request fails on
+// it, so no request goes to a path robots.txt disallows, no part or thread is read in place of another, and a check of
+// page 1 is answered by page 1 (CodeRabbit on #50).
 func sameTarget(req *http.Request, via []*http.Request) error {
 	from := via[0].URL
 	if len(via) >= maxRedirects || req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
@@ -133,7 +144,7 @@ func sameTarget(req *http.Request, via []*http.Request) error {
 	}
 
 	asked, to := threadRoute.FindStringSubmatch(from.Path), threadRoute.FindStringSubmatch(req.URL.Path)
-	if asked != nil && to != nil && asked[1] == to[1] {
+	if asked != nil && to != nil && asked[1] == to[1] && pageOf(to) <= pageOf(asked) {
 		return nil
 	}
 
@@ -148,7 +159,7 @@ var threadURL = regexp.MustCompile(`/t/([^/]+)\.(\d+)/$`)
 // ids grow and new threads land at the end. A from past the last part reads the last part: the sitemap may have fewer
 // parts than before, and its newest threads are in its last part (CodeRabbit on #50).
 func (c *Client) Titles(ctx context.Context, from int, each func(part, parts int, titles []Title) error) error {
-	body, err := c.get(ctx, "/sitemap.xml")
+	body, _, err := c.get(ctx, "/sitemap.xml")
 	if err != nil {
 		return fmt.Errorf("reading the sitemap index: %w", err)
 	}
@@ -178,7 +189,7 @@ func (c *Client) Titles(ctx context.Context, from int, each func(part, parts int
 			return fmt.Errorf("reading sitemap part %d: %s is not a sitemap path", i+1, loc.Path)
 		}
 
-		body, err := c.get(ctx, loc.Path)
+		body, _, err := c.get(ctx, loc.Path)
 		if err != nil {
 			return fmt.Errorf("reading sitemap part %d: %w", i+1, err)
 		}
@@ -255,6 +266,11 @@ func (c *Client) Thread(ctx context.Context, id int64) (Thread, error) {
 				t.Posts = append(t.Posts, post)
 			}
 		}
+
+		// Voz sent an earlier page than asked: the thread lost pages since page 1 was read, so none follows.
+		if p.number < n {
+			break
+		}
 	}
 
 	// A reply that quotes no post of the thread answers the first post.
@@ -315,21 +331,31 @@ type page struct {
 	title string
 	forum string
 	pages int
-	posts []Post
+	// number is the page Voz sent, which a redirect makes earlier than the one asked when the thread lost pages.
+	number int
+	posts  []Post
 	// opening is true on page 1, whose first article is the thread's first post; it is kept even with no text.
 	opening bool
 }
 
 func (c *Client) page(ctx context.Context, id int64, n int) (page, error) {
-	body, err := c.get(ctx, threadPath(id, n))
+	body, final, err := c.get(ctx, threadPath(id, n))
 	if err != nil {
 		return page{}, fmt.Errorf("reading thread %d page %d: %w", id, n, err)
 	}
 
-	p, err := parse(strings.NewReader(string(body)), c.baseURL, id, n)
+	// Posts are linked to the page Voz sent, which a redirect may have changed (CodeRabbit on #50).
+	sent := n
+	if m := threadRoute.FindStringSubmatch(final); m != nil {
+		sent = pageOf(m)
+	}
+
+	p, err := parse(strings.NewReader(string(body)), c.baseURL, id, sent)
 	if err != nil {
 		return page{}, fmt.Errorf("reading thread %d page %d: %w", id, n, err)
 	}
+
+	p.number = sent
 
 	return p, nil
 }
@@ -515,15 +541,16 @@ func Fold(s string) string {
 	return strings.Join(strings.Fields(b.String()), " ")
 }
 
-// get sends the request up to attempts times. It returns ErrGone for a 404 at once, and ErrUnavailable when Voz
-// still refuses (403, 429, 5xx) or fails after every attempt.
-func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
+// get sends the request up to attempts times and returns the body with the path that answered, after any redirect. It
+// returns ErrGone for a 404 at once, and ErrUnavailable when Voz still refuses (403, 429, 5xx) or fails after every
+// attempt.
+func (c *Client) get(ctx context.Context, path string) ([]byte, string, error) {
 	var last error
 
 	for attempt := 1; attempt <= attempts; attempt++ {
-		body, retry, err := c.try(ctx, path)
+		body, final, retry, err := c.try(ctx, path)
 		if err == nil || !retry {
-			return body, err
+			return body, final, err
 		}
 
 		last = err
@@ -533,26 +560,26 @@ func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 		}
 
 		if err := c.wait(ctx, backoff(attempt)); err != nil {
-			return nil, fmt.Errorf("waiting to retry: %w", err)
+			return nil, "", fmt.Errorf("waiting to retry: %w", err)
 		}
 	}
 
-	return nil, fmt.Errorf("%w: %w", ErrUnavailable, last)
+	return nil, "", fmt.Errorf("%w: %w", ErrUnavailable, last)
 }
 
-// try sends the request once and says whether a failure may be retried.
-func (c *Client) try(ctx context.Context, path string) ([]byte, bool, error) {
+// try sends the request once and says whether a failure may be retried; it returns the path that answered.
+func (c *Client) try(ctx context.Context, path string) ([]byte, string, bool, error) {
 	select {
 	case c.slots <- struct{}{}:
 	case <-ctx.Done():
-		return nil, false, fmt.Errorf("waiting for a free slot: %w", ctx.Err())
+		return nil, "", false, fmt.Errorf("waiting for a free slot: %w", ctx.Err())
 	}
 
 	defer func() { <-c.slots }()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
 	if err != nil {
-		return nil, false, fmt.Errorf("building the request: %w", err)
+		return nil, "", false, fmt.Errorf("building the request: %w", err)
 	}
 
 	req.Header.Set("User-Agent", c.userAgent)
@@ -561,10 +588,10 @@ func (c *Client) try(ctx context.Context, path string) ([]byte, bool, error) {
 	resp, err := c.http.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, false, fmt.Errorf("calling Voz: %w", err)
+			return nil, "", false, fmt.Errorf("calling Voz: %w", err)
 		}
 
-		return nil, true, fmt.Errorf("calling Voz: %w", err)
+		return nil, "", true, fmt.Errorf("calling Voz: %w", err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
@@ -573,23 +600,23 @@ func (c *Client) try(ctx context.Context, path string) ([]byte, bool, error) {
 	// (CodeRabbit on #50).
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, false, ErrGone
+		return nil, "", false, ErrGone
 	case resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode >= http.StatusInternalServerError:
-		return nil, true, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
+		return nil, "", true, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
 	case resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
-		return nil, false, fmt.Errorf("voz redirected %s to %s, which is not the same sitemap or thread",
+		return nil, "", false, fmt.Errorf("voz redirected %s to %s, a redirect this client does not follow",
 			path, resp.Header.Get("Location"))
 	case resp.StatusCode != http.StatusOK:
-		return nil, false, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
+		return nil, "", false, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, true, fmt.Errorf("reading the answer: %w", err)
+		return nil, "", true, fmt.Errorf("reading the answer: %w", err)
 	}
 
-	return body, false, nil
+	return body, resp.Request.URL.Path, false, nil
 }
 
 // backoff is the wait before retry number attempt: at random up to firstWait doubled attempt-1 times.

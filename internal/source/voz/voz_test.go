@@ -194,15 +194,22 @@ func TestTitlesReadsEveryPartOrTheLastOnes(t *testing.T) {
 func TestTitlesAsksOnlyForSitemaps(t *testing.T) {
 	t.Parallel()
 
-	s := &server{pages: map[string]string{
-		"/sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
-			`<sitemap><loc>https://voz.vn/search/?q=x</loc></sitemap></sitemapindex>`,
-	}}
-	c, _ := newClient(t, s)
+	// A path that is not a sitemap, and one whose encoded "?" would turn the rest into a query once requested
+	// (CodeRabbit on #50).
+	for loc, path := range map[string]string{
+		"https://voz.vn/search/?q=x":     "/search/",
+		"https://voz.vn/sitemap%3Fq.xml": "/sitemap?q.xml",
+	} {
+		s := &server{pages: map[string]string{
+			"/sitemap.xml": `<?xml version="1.0" encoding="UTF-8"?><sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` +
+				`<sitemap><loc>` + loc + `</loc></sitemap></sitemapindex>`,
+		}}
+		c, _ := newClient(t, s)
 
-	err := c.Titles(t.Context(), 0, func(int, int, []Title) error { return nil })
-	require.ErrorContains(t, err, "/search/ is not a sitemap path")
-	assert.Equal(t, []string{"/sitemap.xml"}, s.asked)
+		err := c.Titles(t.Context(), 0, func(int, int, []Title) error { return nil })
+		require.ErrorContains(t, err, path+" is not a sitemap path", loc)
+		assert.Equal(t, []string{"/sitemap.xml"}, s.asked, loc)
+	}
 }
 
 // A sitemap part that redirects to another part is not read in its place (CodeRabbit on #50).
@@ -222,7 +229,7 @@ func TestTitlesRefusesARedirectToAnotherPart(t *testing.T) {
 	c, _ := newClient(t, s)
 
 	err := c.Titles(t.Context(), 0, func(int, int, []Title) error { return nil })
-	require.ErrorContains(t, err, "not the same sitemap or thread")
+	require.ErrorContains(t, err, "a redirect this client does not follow")
 	assert.Equal(t, []string{"/sitemap.xml", "/sitemap-1.xml"}, s.asked)
 }
 
@@ -237,10 +244,11 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 			"/t/khac.8/":          threadPage("Khác", "Điểm báo", 1, testPost{"9", "b", "tin", 1}),
 		},
 		redirect: map[string]string{
-			"/t/5/": "/t/tu-van-laptop.5/",
-			"/t/6/": "/search/?q=laptop",
-			"/t/7/": "/t/khac.8/",
-			"/t/9/": "http://example.invalid/t/9/",
+			"/t/5/":  "/t/tu-van-laptop.5/",
+			"/t/6/":  "/search/?q=laptop",
+			"/t/7/":  "/t/khac.8/",
+			"/t/9/":  "http://example.invalid/t/9/",
+			"/t/15/": "/t/15/page-2", // page 1 answered by a later page (CodeRabbit on #50)
 		},
 	}
 	c, _ := newClient(t, s)
@@ -249,16 +257,19 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 	require.NoError(t, err, "Voz writes the slug before the id")
 	assert.Equal(t, "voz:5:1", th.Posts[0].ID)
 
-	for _, id := range []int64{6, 7, 9} {
+	for _, id := range []int64{6, 7, 9, 15} {
 		_, err := c.Thread(t.Context(), id)
-		require.ErrorContains(t, err, "not the same sitemap or thread", "thread %d", id)
+		require.ErrorContains(t, err, "a redirect this client does not follow", "thread %d", id)
 	}
 
-	_, err = c.Gone(t.Context(), []int64{7})
-	require.Error(t, err)
+	for _, id := range []int64{7, 15} {
+		_, err = c.Gone(t.Context(), []int64{id})
+		require.Error(t, err, "thread %d", id)
+	}
 
 	assert.NotContains(t, s.asked, "/search/")
 	assert.NotContains(t, s.asked, "/t/khac.8/")
+	assert.NotContains(t, s.asked, "/t/15/page-2")
 }
 
 // A page past the last redirects to the last one, which was read already: its posts are not added again.
@@ -295,6 +306,27 @@ func TestGoneNeedsTheThreadsFirstPost(t *testing.T) {
 
 	_, err := c.Gone(t.Context(), []int64{13})
 	require.ErrorContains(t, err, "page 1 holds no first post")
+}
+
+// A thread that lost pages after page 1 was read answers a later page with an earlier one: its posts are linked to the
+// page Voz sent, and no page after it is asked for (CodeRabbit on #50).
+func TestThreadLinksPostsToThePageVozSent(t *testing.T) {
+	t.Parallel()
+
+	s := &server{
+		pages: map[string]string{
+			"/t/16/":       threadPage("Laptop sinh viên", "Tư vấn cấu hình", 11, testPost{"1", "a", "hỏi", 1}),
+			"/t/16/page-2": threadPage("Laptop sinh viên", "Tư vấn cấu hình", 2, testPost{"22", "b", "trả lời", 2}),
+		},
+		redirect: map[string]string{"/t/16/page-3": "/t/16/page-2"},
+	}
+	c, _ := newClient(t, s)
+
+	th, err := c.Thread(t.Context(), 16)
+	require.NoError(t, err)
+	require.Len(t, th.Posts, 2)
+	assert.True(t, strings.HasSuffix(th.Posts[1].Link, "/t/16/page-2#post-22"), th.Posts[1].Link)
+	assert.Equal(t, []string{"/t/16/", "/t/16/page-3", "/t/16/page-2"}, s.asked)
 }
 
 // A 404 is a gone thread even when its body breaks off: the status decides before the body is read.
