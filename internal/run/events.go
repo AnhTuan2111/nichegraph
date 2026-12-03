@@ -8,18 +8,29 @@ import (
 // Step is the part of a Run an Event belongs to, in the order issue #5 lists them, with Voz's steps (issue #49).
 type Step string
 
-// The steps of a Run. StepIndex reads Voz's thread list while StepPlan runs; StepSearch looks up each keyword in it;
-// StepRead reads the threads found.
+// The steps of a Run. StepIndex reads Voz's thread list while StepPlan runs; StepAnswer gives the threads the answer
+// reads, then the answer as it is written, and StepAnswered says it is stored (issue #52); StepSearch looks up each
+// keyword of the plan in the thread list; StepRead reads the threads found.
 const (
-	StepCheck   Step = "check"
-	StepPlan    Step = "plan"
-	StepIndex   Step = "index"
-	StepSearch  Step = "search"
-	StepRead    Step = "read"
-	StepExtract Step = "extract"
-	StepDone    Step = "done"
-	StepFailed  Step = "failed"
+	StepCheck    Step = "check"
+	StepPlan     Step = "plan"
+	StepIndex    Step = "index"
+	StepAnswer   Step = "answer"
+	StepAnswered Step = "answered"
+	StepSearch   Step = "search"
+	StepRead     Step = "read"
+	StepExtract  Step = "extract"
+	StepDone     Step = "done"
+	StepFailed   Step = "failed"
 )
+
+// AnswerSource is a thread the answer cites, by its number in the answer.
+type AnswerSource struct {
+	Number   int    `json:"number"`
+	ThreadID int64  `json:"thread_id"`
+	Title    string `json:"title"`
+	Link     string `json:"link"`
+}
 
 // Event is one piece of a Run's progress: the step, how far it is (Done of Total, when it counts), and a short
 // message for the log. The page shows it in #6.
@@ -31,6 +42,10 @@ type Event struct {
 	Total   int    `json:"total,omitempty"`
 	Posts   int    `json:"posts,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Text is a piece of the answer, in StepAnswer events.
+	Text string `json:"text,omitempty"`
+	// Sources are the threads the answer reads, in the first StepAnswer event.
+	Sources []AnswerSource `json:"sources,omitempty"`
 }
 
 // Hub fans a Run's events out to whoever watches its Topic, in the same process (issue #1, "The program": no outside

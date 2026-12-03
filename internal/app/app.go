@@ -236,6 +236,19 @@ type Run struct {
 	Error      string `json:"error"`
 	StartedAt  int64  `json:"startedAt"`
 	FinishedAt int64  `json:"finishedAt"`
+	// Answered says the Run wrote its answer (issue #52); an empty Answer then means no thread was found.
+	Answered   bool           `json:"answered"`
+	Answer     string         `json:"answer"`
+	AnsweredAt int64          `json:"answeredAt"`
+	Sources    []AnswerSource `json:"sources"`
+}
+
+// AnswerSource is a thread an answer cites, by its number in the answer.
+type AnswerSource struct {
+	Number   int64  `json:"number"`
+	ThreadID int64  `json:"threadId"`
+	Title    string `json:"title"`
+	Link     string `json:"link"`
 }
 
 // TopicDetail is a Topic with its Runs, newest first, whether one is going, and how many Posts and Authors it holds
@@ -310,11 +323,28 @@ func (s *Service) GetTopic(ctx context.Context, id int64) (TopicDetail, error) {
 		Going: s.runs.isGoing(id), Posts: counts.Posts, Authors: counts.Authors,
 	}
 
-	for _, r := range rows {
-		detail.Runs = append(detail.Runs, Run{
+	for i, r := range rows {
+		run := Run{
 			ID: r.ID, Question: r.Question, Runtime: r.Runtime, Status: r.Status, Error: r.Error.String,
-			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt.Int64,
-		})
+			StartedAt: r.StartedAt, FinishedAt: r.FinishedAt.Int64, Answered: r.Answer.Valid, Answer: r.Answer.String,
+			AnsweredAt: r.AnsweredAt.Int64, Sources: []AnswerSource{},
+		}
+
+		// The page shows the latest Run's answer (screen 04c); the earlier ones are read when it shows them.
+		if i == 0 && r.Answer.Valid {
+			sources, err := s.store.ListAnswerSources(ctx, r.ID)
+			if err != nil {
+				return TopicDetail{}, fmt.Errorf("listing the answer's sources: %w", err)
+			}
+
+			for _, src := range sources {
+				run.Sources = append(run.Sources, AnswerSource{
+					Number: src.Number, ThreadID: src.ThreadID, Title: src.Title, Link: src.Link,
+				})
+			}
+		}
+
+		detail.Runs = append(detail.Runs, run)
 	}
 
 	return detail, nil

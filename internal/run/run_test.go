@@ -1,11 +1,13 @@
 package run
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -100,7 +102,8 @@ func (f *fakeSource) Gone(_ context.Context, ids []int64) (map[int64]bool, error
 	return out, nil
 }
 
-// add puts a thread in the sitemap's last part and in the forum: its first post, then its replies.
+// add puts a thread in the sitemap's last part and in the forum: its first post, then its replies. The first post
+// starts with the title, as voz.Client.Thread gives it.
 func (f *fakeSource) add(id int64, title string, posts ...voz.Post) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -113,6 +116,8 @@ func (f *fakeSource) add(id int64, title string, posts ...voz.Post) {
 	f.parts[last] = append(f.parts[last], voz.Title{ThreadID: id, Title: voz.Fold(title)})
 
 	if len(posts) > 0 {
+		posts = slices.Clone(posts)
+		posts[0].Text = title + "\n\n" + posts[0].Text
 		f.threads[id] = voz.Thread{ID: id, Title: title, Pages: 1, Posts: posts}
 	}
 }
@@ -122,9 +127,37 @@ type fakeRuntime struct {
 	plan    runtime.PlanResult
 	extract func(posts []runtime.PostInput) map[string]any
 	batches int
+	// answer is the answer's text, answerErr its failure; prompts keeps the answer prompts and order the calls.
+	answer    string
+	answerErr error
+	prompts   []string
+	order     []string
 }
 
 func (*fakeRuntime) Name() string { return "claude-code" }
+
+// Answer gives the answer in two pieces once the prompt is ready.
+func (f *fakeRuntime) Answer(_ context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	p, err := prompt()
+	if err != nil {
+		return "", err
+	}
+
+	f.prompts = append(f.prompts, p)
+	f.order = append(f.order, "answer")
+
+	if f.answerErr != nil {
+		return "", f.answerErr
+	}
+
+	text := cmp.Or(f.answer, "Phòng sạch [1].")
+	half := len(text) / 2
+
+	onText(text[:half])
+	onText(text[half:])
+
+	return text, nil
+}
 
 func (f *fakeRuntime) Run(_ context.Context, prompt string, schema []byte) ([]byte, error) {
 	if strings.Contains(string(schema), `"queries"`) {
@@ -132,6 +165,7 @@ func (f *fakeRuntime) Run(_ context.Context, prompt string, schema []byte) ([]by
 	}
 
 	f.batches++
+	f.order = append(f.order, "extract")
 
 	start := strings.Index(prompt, "Posts, as JSON")
 	posts := parsePosts(prompt[start:])
@@ -273,11 +307,16 @@ func TestRunBuildsTheGraph(t *testing.T) {
 
 	searches, err := f.store.ListSearches(t.Context(), runID)
 	require.NoError(t, err)
-	require.Len(t, searches, 1)
+	require.Len(t, searches, 2)
 	assert.Equal(t, db.Search{
-		ID: searches[0].ID, RunID: runID, Place: "voz-index", Query: "homestay Tam Đảo", Found: 1, New: 1,
+		ID: searches[0].ID, RunID: runID, Place: "voz-index", Query: "Homestay nào ở Tam Đảo sạch?", Found: 1, New: 1,
 		SearchedAt: f.now.UnixMilli(),
-	}, searches[0])
+	}, searches[0], "the answer's search, with the question's own words")
+	assert.Equal(t, db.Search{
+		ID: searches[1].ID, RunID: runID, Place: "voz-index", Query: "homestay Tam Đảo", Found: 0, New: 0,
+		SearchedAt: f.now.UnixMilli(),
+	}, searches[1], "the thread the answer read is not found again")
+	assert.Equal(t, []int64{100}, f.source.read, "the answer's thread is read once")
 
 	var steps []Step
 
@@ -288,6 +327,7 @@ func TestRunBuildsTheGraph(t *testing.T) {
 	assert.Contains(t, steps, StepIndex)
 	assert.Contains(t, steps, StepSearch)
 	assert.Contains(t, steps, StepRead)
+	assert.Less(t, slices.Index(steps, StepAnswered), slices.Index(steps, StepSearch), "the answer comes first")
 	assert.Equal(t, StepDone, steps[len(steps)-1])
 }
 
@@ -558,8 +598,8 @@ func TestSearchBringsThreadsPastTheOnesRead(t *testing.T) {
 
 	searches, err := f.store.ListSearches(t.Context(), runID)
 	require.NoError(t, err)
-	require.Len(t, searches, 1)
-	assert.Equal(t, int64(5), searches[0].Found, "the threads the Topic did not have")
+	require.Len(t, searches, 2)
+	assert.Equal(t, int64(5), searches[1].Found, "the threads the Topic did not have")
 }
 
 // Each keyword brings at most perKeyword threads, and a Run reads at most maxThreads of them; a thread Voz no longer
@@ -582,9 +622,10 @@ func TestSearchCapsTheThreadsRead(t *testing.T) {
 
 	searches, err := f.store.ListSearches(t.Context(), runID)
 	require.NoError(t, err)
-	require.Len(t, searches, 2)
-	assert.Equal(t, int64(perKeyword), searches[0].Found)
+	require.Len(t, searches, 3)
+	assert.Equal(t, "q", searches[0].Query, "the answer's search")
 	assert.Equal(t, int64(perKeyword), searches[1].Found)
+	assert.Equal(t, int64(perKeyword), searches[2].Found)
 
 	assert.Len(t, f.source.read, maxThreads)
 	assert.Contains(t, f.source.read, int64(500), "the newest title ranks first among equals")
