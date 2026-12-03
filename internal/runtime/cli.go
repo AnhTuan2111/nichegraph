@@ -120,6 +120,7 @@ func (c ClaudeCode) Answer(ctx context.Context, prompt func() (string, error), o
 		"--no-session-persistence",
 		"--tools", "",
 	)
+	HideConsole(cmd)
 	cmd.Dir = os.TempDir()
 
 	var stderr bytes.Buffer
