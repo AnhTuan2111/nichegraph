@@ -1,6 +1,7 @@
 // Package voz reads Voz (https://voz.vn), a XenForo 2.3 forum, logged out (issue #49, design in #48). It lists every
 // thread from the sitemap robots.txt names, reads a thread's pages, and tells which threads are gone. It requests only
-// paths robots.txt allows (/sitemap*.xml, /t/<id>/ and /t/<id>/page-<n>), read on 2026-12-02
+// paths robots.txt allows (/sitemap*.xml, /t/<id>/ and /t/<id>/page-<n>), and follows a redirect only to the same
+// sitemap or thread on the same host, read on 2026-12-02
 // (docs/research/2026-12-02-reading-voz.md). The selectors are those of forum-dl's XenForo extractor
 // (forum_dl/extractors/xenforo.py), and so are its retries (forum_dl/session.py, forum_dl/options.py).
 package voz
@@ -45,6 +46,8 @@ const (
 	firstWait = time.Second
 	// maxBody caps how much of one answer is read: a sitemap part is about 6.6 MB of XML, a thread page about 220 KB.
 	maxBody = 32 << 20
+	// maxRedirects is how many redirects one request follows, as net/http's default.
+	maxRedirects = 10
 )
 
 // ErrGone is returned for a thread Voz answers 404 for: deleted, or hidden from a reader who is not logged in.
@@ -98,17 +101,52 @@ type Client struct {
 // New returns a client for the forum at baseURL (DefaultBaseURL in the program, a test server in tests). userAgent
 // names the program, as forum-dl names itself.
 func New(httpClient *http.Client, baseURL, userAgent string) *Client {
+	client := *httpClient
+	client.CheckRedirect = sameTarget
+
 	return &Client{
-		baseURL: strings.TrimRight(baseURL, "/"), http: httpClient, userAgent: userAgent,
+		baseURL: strings.TrimRight(baseURL, "/"), http: &client, userAgent: userAgent,
 		slots: make(chan struct{}, parallel), wait: sleep,
 	}
+}
+
+// sitemapRoute and threadRoute are the paths the client reads, all allowed to every agent by robots.txt (read on
+// 2026-12-02): the sitemap index and its parts, and a thread's pages, which Voz also writes with the thread's slug
+// before its id (/t/<slug>.<id>/page-<n>).
+var (
+	sitemapRoute = regexp.MustCompile(`^/sitemap[^/]*\.xml$`)
+	threadRoute  = regexp.MustCompile(`^/t/(?:[^/]*\.)?(\d+)/(?:page-\d+)?$`)
+)
+
+// sameTarget lets a request follow a redirect only on the same host and to the same thing: a sitemap to a sitemap, a
+// thread's page to a page of the same thread, as Voz sends /t/<id>/ to /t/<slug>.<id>/ and a page past the last to the
+// last. Any other redirect is not followed, and the request fails on it, so no request goes to a path robots.txt
+// disallows and no thread is read in place of another (CodeRabbit on #50).
+func sameTarget(req *http.Request, via []*http.Request) error {
+	from := via[0].URL
+	if len(via) >= maxRedirects || req.URL.Scheme != from.Scheme || req.URL.Host != from.Host {
+		return http.ErrUseLastResponse
+	}
+
+	if sitemapRoute.MatchString(from.Path) && sitemapRoute.MatchString(req.URL.Path) {
+		return nil
+	}
+
+	asked, to := threadRoute.FindStringSubmatch(from.Path), threadRoute.FindStringSubmatch(req.URL.Path)
+	if asked != nil && to != nil && asked[1] == to[1] {
+		return nil
+	}
+
+	return http.ErrUseLastResponse
 }
 
 var threadURL = regexp.MustCompile(`/t/([^/]+)\.(\d+)/$`)
 
 // Titles reads the sitemap index and then its parts from the part numbered from (0 for the first) to the last,
-// calling each with every part's threads in turn. A Run builds its title index with from 0, and later reads only the
-// last part it read before and any new one, since thread ids grow and new threads land at the end.
+// calling each with every part's threads in turn; each is called at least once unless an error is returned. A Run
+// builds its title index with from 0, and later reads only the last part it read before and any new one, since thread
+// ids grow and new threads land at the end. A from past the last part reads the last part: the sitemap may have fewer
+// parts than before, and its newest threads are in its last part (CodeRabbit on #50).
 func (c *Client) Titles(ctx context.Context, from int, each func(part, parts int, titles []Title) error) error {
 	body, err := c.get(ctx, "/sitemap.xml")
 	if err != nil {
@@ -129,11 +167,15 @@ func (c *Client) Titles(ctx context.Context, from int, each func(part, parts int
 		return errors.New("the sitemap index lists no part")
 	}
 
-	for i := max(from, 0); i < len(index.Sitemaps); i++ {
-		// The part is asked of the configured host: only its path is taken from the index.
+	for i := min(max(from, 0), len(index.Sitemaps)-1); i < len(index.Sitemaps); i++ {
+		// The part is asked of the configured host: only its path is taken from the index, and only a sitemap path.
 		loc, err := url.Parse(index.Sitemaps[i].Loc)
 		if err != nil {
 			return fmt.Errorf("reading sitemap part %d: %w", i+1, err)
+		}
+
+		if !sitemapRoute.MatchString(loc.Path) {
+			return fmt.Errorf("reading sitemap part %d: %s is not a sitemap path", i+1, loc.Path)
 		}
 
 		body, err := c.get(ctx, loc.Path)
@@ -194,13 +236,25 @@ func (c *Client) Thread(ctx context.Context, id int64) (Thread, error) {
 	t.Posts[0].ParentID = ""
 	t.Posts[0].Text = strings.TrimSpace(t.Title + "\n\n" + t.Posts[0].Text)
 
+	seen := map[string]bool{}
+	for _, p := range t.Posts {
+		seen[p.ID] = true
+	}
+
 	for n := max(2, first.pages-MaxPages+2); n <= first.pages; n++ {
 		p, err := c.page(ctx, id, n)
 		if err != nil {
 			return Thread{}, err
 		}
 
-		t.Posts = append(t.Posts, p.posts...)
+		// A post read before is left out: a page past the last, after posts were deleted, redirects to the last one,
+		// and a post approved meanwhile moves the ones after it a page on (CodeRabbit on #50).
+		for _, post := range p.posts {
+			if !seen[post.ID] {
+				seen[post.ID] = true
+				t.Posts = append(t.Posts, post)
+			}
+		}
 	}
 
 	// A reply that quotes no post of the thread answers the first post.
@@ -511,22 +565,27 @@ func (c *Client) try(ctx context.Context, path string) ([]byte, bool, error) {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
-	if err != nil {
-		return nil, true, fmt.Errorf("reading the answer: %w", err)
-	}
-
+	// The status decides before the body is read, so a 404 whose body fails to arrive still says the thread is gone
+	// (CodeRabbit on #50).
 	switch {
-	case resp.StatusCode == http.StatusOK:
-		return body, false, nil
 	case resp.StatusCode == http.StatusNotFound:
 		return nil, false, ErrGone
 	case resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode >= http.StatusInternalServerError:
 		return nil, true, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
-	default:
+	case resp.StatusCode >= http.StatusMultipleChoices && resp.StatusCode < http.StatusBadRequest:
+		return nil, false, fmt.Errorf("voz redirected %s to %s, which is not the same sitemap or thread",
+			path, resp.Header.Get("Location"))
+	case resp.StatusCode != http.StatusOK:
 		return nil, false, fmt.Errorf("voz answered HTTP %d", resp.StatusCode)
 	}
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	if err != nil {
+		return nil, true, fmt.Errorf("reading the answer: %w", err)
+	}
+
+	return body, false, nil
 }
 
 // backoff is the wait before retry number attempt: at random up to firstWait doubled attempt-1 times.
