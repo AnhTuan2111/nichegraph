@@ -162,7 +162,7 @@ func TestAnswerWithVozDownFailsTheRun(t *testing.T) {
 	assert.Empty(t, f.rt.prompts)
 }
 
-// When the answer fails, the plan running beside it is cancelled and waited for before the Run ends, so a failed Run
+// When the answer fails, the plan running beside it is canceled and waited for before the Run ends, so a failed Run
 // calls no model any more (CodeRabbit on #55).
 func TestAnswerFailureStopsThePlan(t *testing.T) {
 	t.Parallel()

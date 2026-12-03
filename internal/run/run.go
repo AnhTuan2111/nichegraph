@@ -140,7 +140,7 @@ func (w *work) publish(e Event) {
 // (docs/research/2026-12-02-reading-voz.md). Time comes first (owner, 2026-12-02).
 //
 // The index and the plan run beside the answer under a context of their own: when the Run ends early, as when the
-// answer fails, they are cancelled and waited for, so a failed Run holds no index lock and calls no model (CodeRabbit
+// answer fails, they are canceled and waited for, so a failed Run holds no index lock and calls no model (CodeRabbit
 // on #55).
 func (w *work) do(ctx context.Context) error {
 	w.check(ctx)
