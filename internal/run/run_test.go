@@ -33,19 +33,30 @@ type fakeSource struct {
 	titleFrom []int
 	read      []int64
 	checked   []int64
+	// onTitles, when set, is called as Titles starts, before it reads anything.
+	onTitles func()
 }
 
 func (f *fakeSource) Titles(_ context.Context, from int, each func(part, parts int, titles []voz.Title) error) error {
 	f.mu.Lock()
 	f.titleFrom = append(f.titleFrom, from)
-	parts, failure := f.parts, f.titlesErr
+	parts, failure, hook := f.parts, f.titlesErr, f.onTitles
 	f.mu.Unlock()
+
+	if hook != nil {
+		hook()
+	}
 
 	if failure != nil {
 		return failure
 	}
 
-	for i := from; i < len(parts); i++ {
+	if len(parts) == 0 {
+		return errors.New("the sitemap index lists no part")
+	}
+
+	// As voz.Client does, a from past the last part reads the last part.
+	for i := min(from, len(parts)-1); i < len(parts); i++ {
 		if err := each(i, len(parts), parts[i]); err != nil {
 			return err
 		}
@@ -368,7 +379,7 @@ func TestIndexIsBuiltOnceThenRefreshedFromItsLastPart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []int{0, 2}, f.source.titleFrom, "the part read last, then the new one")
 
-	found, err := f.store.SearchVozTitles(t.Context(), []string{"homestay", "tam", "dao"}, 10)
+	found, err := f.store.SearchVozTitles(t.Context(), []string{"homestay", "tam", "dao"}, 10, nil)
 	require.NoError(t, err)
 
 	ids := make([]int64, 0, len(found))
@@ -384,10 +395,31 @@ func TestIndexIsBuiltOnceThenRefreshedFromItsLastPart(t *testing.T) {
 	assert.Equal(t, int64(4), record.Parts)
 	assert.Equal(t, int64(5), record.MaxThreadID)
 
-	f.source.titlesErr = errors.New("voz did not answer")
+	// The sitemap now has fewer parts than were read: its last part is read and brings the newest thread
+	// (CodeRabbit on #50).
+	f.source.parts = [][]voz.Title{
+		f.source.parts[0], f.source.parts[1], {{ThreadID: 6, Title: "homestay tam dao moi mo"}},
+	}
 	f.later()
 
 	_, err = f.runner.Run(t.Context(), f.topicID, "q4")
+	require.NoError(t, err)
+	assert.Equal(t, []int{0, 2, 3}, f.source.titleFrom)
+
+	found, err = f.store.SearchVozTitles(t.Context(), []string{"moi", "mo"}, 10, nil)
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	assert.Equal(t, int64(6), found[0].ThreadID)
+
+	record, _, err = f.store.VozSitemap(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), record.Parts)
+	assert.Equal(t, int64(6), record.MaxThreadID)
+
+	f.source.titlesErr = errors.New("voz did not answer")
+	f.later()
+
+	_, err = f.runner.Run(t.Context(), f.topicID, "q5")
 	require.NoError(t, err, "the old index is searched")
 
 	fresh := newFixture(t)
@@ -400,6 +432,101 @@ func TestIndexIsBuiltOnceThenRefreshedFromItsLastPart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "failed", run.Status)
 	assert.Contains(t, run.Error.String, "busy")
+}
+
+// Two Topics that run at once build the shared title index once: the second waits for the first to finish, then
+// finds the index fresh (CodeRabbit on #50).
+func TestTwoTopicsBuildTheIndexOnce(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.source.parts = [][]voz.Title{
+		{{ThreadID: 1, Title: "homestay tam dao"}}, {{ThreadID: 2, Title: "homestay tam dao re"}},
+	}
+
+	var once sync.Once
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.source.onTitles = func() {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+
+	other, err := f.store.CreateTopic(t.Context(), db.CreateTopicParams{Title: "Homestay Sapa", CreatedAt: 2})
+	require.NoError(t, err)
+
+	hub := NewHub()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	events := hub.Subscribe(ctx, other.ID)
+	second := &Runner{
+		Store: f.store, Source: f.source, Events: hub, Now: f.runner.Now,
+		Runtime: &fakeRuntime{plan: runtime.PlanResult{Queries: []string{"homestay"}}},
+	}
+
+	firstDone, secondDone := make(chan error, 1), make(chan error, 1)
+
+	go func() {
+		_, err := f.runner.Run(t.Context(), f.topicID, "q1")
+		firstDone <- err
+	}()
+
+	<-entered // the first Run builds the index and is reading the sitemap
+
+	go func() {
+		_, err := second.Run(t.Context(), other.ID, "q2")
+		secondDone <- err
+	}()
+
+	for planned := false; !planned; {
+		select {
+		case e := <-events:
+			planned = e.Step == StepPlan // the second Run's index step has started
+		case <-time.After(10 * time.Second):
+			t.Fatal("the second Run did not start")
+		}
+	}
+
+	close(release)
+	require.NoError(t, <-firstDone)
+	require.NoError(t, <-secondDone)
+
+	f.source.mu.Lock()
+	defer f.source.mu.Unlock()
+
+	assert.Equal(t, []int{0}, f.source.titleFrom, "the sitemap is read once")
+}
+
+// A keyword whose best threads the Topic read in an earlier Run brings the threads ranked after them
+// (CodeRabbit on #50).
+func TestSearchBringsThreadsPastTheOnesRead(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.rt.plan = runtime.PlanResult{Queries: []string{"laptop lập trình"}}
+
+	for id := int64(1); id <= perKeyword+5; id++ {
+		f.source.add(id, "laptop lập trình", first(id, "a", "x"))
+	}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "q1")
+	require.NoError(t, err)
+	require.Len(t, f.source.read, perKeyword, "the newest perKeyword threads")
+	assert.NotContains(t, f.source.read, int64(5))
+
+	f.source.read = nil
+
+	runID, err := f.runner.Run(t.Context(), f.topicID, "q2")
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []int64{1, 2, 3, 4, 5}, f.source.read)
+
+	searches, err := f.store.ListSearches(t.Context(), runID)
+	require.NoError(t, err)
+	require.Len(t, searches, 1)
+	assert.Equal(t, int64(5), searches[0].Found, "the threads the Topic did not have")
 }
 
 // Each keyword brings at most perKeyword threads, and a Run reads at most maxThreads of them; a thread Voz no longer

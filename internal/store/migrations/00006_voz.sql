@@ -47,8 +47,9 @@ ALTER TABLE searches RENAME COLUMN subreddit TO place;
 -- Every Topic is checked again from scratch: its Posts are gone.
 UPDATE topics SET posts_checked_at = NULL;
 
--- Every thread Voz's sitemap lists: its title as the URL spells it (no diacritics, words joined by spaces) and its id.
-CREATE VIRTUAL TABLE voz_titles USING fts5(title, thread_id UNINDEXED);
+-- Every thread Voz's sitemap lists: its title as the URL spells it (no diacritics, words joined by spaces). The rowid
+-- is the thread's id, so a thread added again replaces its row instead of adding a second one.
+CREATE VIRTUAL TABLE voz_titles USING fts5(title);
 
 -- The one record of the last read of the sitemap: how many parts it had, the newest thread read, and when.
 CREATE TABLE voz_sitemap (

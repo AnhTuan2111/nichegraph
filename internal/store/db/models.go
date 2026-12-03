@@ -115,6 +115,5 @@ type VozSitemap struct {
 }
 
 type VozTitle struct {
-	Title    string
-	ThreadID string
+	Title string
 }

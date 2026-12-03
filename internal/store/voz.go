@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,6 +15,18 @@ import (
 type VozTitle struct {
 	ThreadID int64
 	Title    string
+}
+
+// LockVozIndex waits until no other Run builds or refreshes the title index and returns the function that lets the
+// next one in. The index is shared by every Topic and two Topics may run at once, so a Run reads the sitemap record,
+// clears, adds and records under this lock, and reads the record only once it holds it (CodeRabbit on #50).
+func (s *Store) LockVozIndex(ctx context.Context) (func(), error) {
+	select {
+	case s.vozIndex <- struct{}{}:
+		return func() { <-s.vozIndex }, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("waiting for the Voz title index: %w", ctx.Err())
+	}
 }
 
 // VozSitemap returns the record of the last read of Voz's sitemap, and false when the index was never built.
@@ -40,7 +53,9 @@ func (s *Store) ClearVozTitles(ctx context.Context) error {
 }
 
 // AddVozTitles adds threads to the title index in one transaction, one sitemap part at a time, so the index grows
-// while it downloads and the database is not held for the whole build.
+// while it downloads and the database is not held for the whole build. A thread is keyed by its id (the FTS5 rowid),
+// so a thread added again replaces its row: a refresh cut off after it stored a part reads that part again without
+// adding its threads twice (CodeRabbit on #50).
 func (s *Store) AddVozTitles(ctx context.Context, titles []VozTitle) error {
 	tx, err := s.sql.BeginTx(ctx, nil)
 	if err != nil {
@@ -59,7 +74,7 @@ func (s *Store) AddVozTitles(ctx context.Context, titles []VozTitle) error {
 }
 
 func addVozTitles(ctx context.Context, tx *sql.Tx, titles []VozTitle) error {
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO voz_titles (title, thread_id) VALUES (?, ?)`)
+	stmt, err := tx.PrepareContext(ctx, `INSERT OR REPLACE INTO voz_titles (rowid, title) VALUES (?, ?)`)
 	if err != nil {
 		return fmt.Errorf("preparing the title insert: %w", err)
 	}
@@ -67,7 +82,7 @@ func addVozTitles(ctx context.Context, tx *sql.Tx, titles []VozTitle) error {
 	defer func() { _ = stmt.Close() }()
 
 	for _, t := range titles {
-		if _, err := stmt.ExecContext(ctx, t.Title, t.ThreadID); err != nil {
+		if _, err := stmt.ExecContext(ctx, t.ThreadID, t.Title); err != nil {
 			return fmt.Errorf("adding thread %d to the title index: %w", t.ThreadID, err)
 		}
 	}
@@ -75,12 +90,14 @@ func addVozTitles(ctx context.Context, tx *sql.Tx, titles []VozTitle) error {
 	return nil
 }
 
-// SearchVozTitles returns at most limit threads for a keyword already folded into words (voz.Fold): first those whose
-// title holds the words as a phrase, then, when that finds fewer than limit, those holding all the words anywhere.
-// Each group is ranked by BM25, then newest first. Measured on 30 questions on 2026-12-02: a phrase finds the threads
-// that ask what the keyword says ("chon crf hay wr"), and the words find the rest ("thue nha sai gon" found nothing as
-// a phrase) (docs/research/2026-12-02-reading-voz.md).
-func (s *Store) SearchVozTitles(ctx context.Context, words []string, limit int) ([]VozTitle, error) {
+// SearchVozTitles returns at most limit threads for a keyword already folded into words (voz.Fold), leaving out the
+// threads in skip: first those whose title holds the words as a phrase, then, when that finds fewer than limit, those
+// holding all the words anywhere. Each group is ranked by BM25, then newest first. The threads in skip are left out
+// before the limit applies, so a keyword whose best threads a Topic already holds still brings the next ones
+// (CodeRabbit on #50). Measured on 30 questions on 2026-12-02: a phrase finds the threads that ask what the keyword
+// says ("chon crf hay wr"), and the words find the rest ("thue nha sai gon" found nothing as a phrase)
+// (docs/research/2026-12-02-reading-voz.md).
+func (s *Store) SearchVozTitles(ctx context.Context, words []string, limit int, skip []int64) ([]VozTitle, error) {
 	if len(words) == 0 || limit <= 0 {
 		return nil, nil
 	}
@@ -97,36 +114,39 @@ func (s *Store) SearchVozTitles(ctx context.Context, words []string, limit int) 
 		queries = append(queries, strings.Join(quoted, " "))
 	}
 
-	var (
-		out  []VozTitle
-		seen = map[int64]bool{}
-	)
+	// The second query leaves out what the first found too, so its limit counts only threads not found yet.
+	left := append([]int64(nil), skip...)
+
+	var out []VozTitle
 
 	for _, q := range queries {
 		if len(out) >= limit {
 			break
 		}
 
-		found, err := s.matchVozTitles(ctx, q, limit)
+		found, err := s.matchVozTitles(ctx, q, left, limit-len(out))
 		if err != nil {
 			return nil, err
 		}
 
 		for _, t := range found {
-			if !seen[t.ThreadID] && len(out) < limit {
-				seen[t.ThreadID] = true
-				out = append(out, t)
-			}
+			out = append(out, t)
+			left = append(left, t.ThreadID)
 		}
 	}
 
 	return out, nil
 }
 
-func (s *Store) matchVozTitles(ctx context.Context, match string, limit int) ([]VozTitle, error) {
-	rows, err := s.sql.QueryContext(ctx,
-		`SELECT thread_id, title FROM voz_titles WHERE voz_titles MATCH ? ORDER BY bm25(voz_titles), thread_id DESC LIMIT ?`,
-		match, limit)
+func (s *Store) matchVozTitles(ctx context.Context, match string, skip []int64, limit int) ([]VozTitle, error) {
+	ids, err := json.Marshal(nonNil(skip))
+	if err != nil {
+		return nil, fmt.Errorf("encoding the threads to leave out: %w", err)
+	}
+
+	rows, err := s.sql.QueryContext(ctx, `SELECT rowid, title FROM voz_titles
+		WHERE voz_titles MATCH ? AND rowid NOT IN (SELECT value FROM json_each(?))
+		ORDER BY bm25(voz_titles), rowid DESC LIMIT ?`, match, string(ids), limit)
 	if err != nil {
 		return nil, fmt.Errorf("searching the Voz title index for %s: %w", match, err)
 	}
@@ -155,4 +175,13 @@ func (s *Store) matchVozTitles(ctx context.Context, match string, limit int) ([]
 // "FTS5 Strings").
 func ftsString(s string) string {
 	return `"` + strings.ReplaceAll(s, `"`, `""`) + `"`
+}
+
+// nonNil turns a nil slice into an empty one, so it encodes as [] rather than null.
+func nonNil(ids []int64) []int64 {
+	if ids == nil {
+		return []int64{}
+	}
+
+	return ids
 }

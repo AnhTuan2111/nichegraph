@@ -33,6 +33,8 @@ type Store struct {
 	*db.Queries
 
 	sql *sql.DB
+	// vozIndex holds one token while a Run builds or refreshes the Voz title index (LockVozIndex).
+	vozIndex chan struct{}
 }
 
 // pragmas are set on open and read back, so a driver that ignored one is caught before anything is written.
@@ -77,7 +79,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 
-	return &Store{Queries: db.New(conn), sql: conn}, nil
+	return &Store{Queries: db.New(conn), sql: conn, vozIndex: make(chan struct{}, 1)}, nil
 }
 
 // Close closes the database.

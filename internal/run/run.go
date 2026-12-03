@@ -180,19 +180,13 @@ func (w *work) check(ctx context.Context) {
 		return
 	}
 
-	threads, err := w.knownThreads(ctx)
+	ids, err := w.knownThreads(ctx)
 	if err != nil {
 		w.publish(Event{Step: StepCheck, Message: "listing posts: " + err.Error()})
 
 		return
 	}
 
-	ids := make([]int64, 0, len(threads))
-	for id := range threads {
-		ids = append(ids, id)
-	}
-
-	slices.Sort(ids)
 	w.publish(Event{Step: StepCheck, Total: len(ids)})
 
 	gone := map[int64]bool{}
@@ -253,14 +247,14 @@ func threadPrefix(id int64) string {
 	return "voz:" + strconv.FormatInt(id, 10) + ":"
 }
 
-// knownThreads returns the Voz threads the Topic has Posts of.
-func (w *work) knownThreads(ctx context.Context) (map[int64]bool, error) {
+// knownThreads returns the Voz threads the Topic has Posts of, in order.
+func (w *work) knownThreads(ctx context.Context) ([]int64, error) {
 	ids, err := w.Store.ListPostSourceIDs(ctx, w.topicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing posts: %w", err)
 	}
 
-	threads := map[int64]bool{}
+	var threads []int64
 
 	for _, id := range ids {
 		parts := strings.Split(id, ":")
@@ -269,17 +263,27 @@ func (w *work) knownThreads(ctx context.Context) (map[int64]bool, error) {
 		}
 
 		if thread, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
-			threads[thread] = true
+			threads = append(threads, thread)
 		}
 	}
 
-	return threads, nil
+	slices.Sort(threads)
+
+	return slices.Compact(threads), nil
 }
 
 // index builds the Voz title index from the sitemap on its first use, and later, once it is older than indexMaxAge,
 // adds the threads of the sitemap's last part and of any new part. When Voz does not answer, an index built before
-// is searched as it is; with none, the Run fails.
+// is searched as it is; with none, the Run fails. The index is shared by every Topic, so one Run at a time builds or
+// refreshes it, and a Run that waited reads the record the one before it left (CodeRabbit on #50).
 func (w *work) index(ctx context.Context) error {
+	unlock, err := w.Store.LockVozIndex(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
 	record, built, err := w.Store.VozSitemap(ctx)
 	if err != nil {
 		return err
@@ -300,15 +304,24 @@ func (w *work) index(ctx context.Context) error {
 
 	known, parts := newest, 0
 
+	first := -1
+
 	err = w.Source.Titles(ctx, from, func(part, total int, titles []voz.Title) error {
+		if first < 0 {
+			first = part // past the end of a sitemap that shrank, the Source starts at its last part
+		}
+
 		parts = total
 
-		var add []store.VozTitle
+		var (
+			add []store.VozTitle
+			top int64
+		)
 
 		for _, t := range titles {
 			if t.ThreadID > known {
 				add = append(add, store.VozTitle{ThreadID: t.ThreadID, Title: t.Title})
-				newest = max(newest, t.ThreadID)
+				top = max(top, t.ThreadID)
 			}
 		}
 
@@ -316,10 +329,17 @@ func (w *work) index(ctx context.Context) error {
 			return err
 		}
 
-		w.publish(Event{Step: StepIndex, Done: part + 1 - from, Total: total - from})
+		// The newest thread moves only once its part is stored, so a part that failed is read again next time
+		// (CodeRabbit on #50).
+		newest = max(newest, top)
+		w.publish(Event{Step: StepIndex, Done: part + 1 - first, Total: total - first})
 
 		return nil
 	})
+	if err == nil && parts == 0 {
+		err = errors.New("the sitemap gave no part to read")
+	}
+
 	if err != nil {
 		w.publish(Event{Step: StepIndex, Message: err.Error()})
 
@@ -327,7 +347,8 @@ func (w *work) index(ctx context.Context) error {
 			return fmt.Errorf("%w: reading its thread list: %w", ErrSourceBusy, err)
 		}
 
-		// The index is searched as it is; the threads added before the failure are recorded so none is added twice.
+		// The index is searched as it is, and it is read again on the next Run since its time is left unchanged; the
+		// threads stored before the failure are recorded so the next refresh starts after them.
 		if newest > record.MaxThreadID {
 			return w.Store.SetVozSitemap(ctx, db.SetVozSitemapParams{
 				Parts: record.Parts, MaxThreadID: newest, ReadAt: record.ReadAt,
@@ -337,19 +358,13 @@ func (w *work) index(ctx context.Context) error {
 		return nil
 	}
 
-	if parts == 0 { // no part from `from` on: the sitemap shrank, or it lists none
-		if !built {
-			return fmt.Errorf("%w: its sitemap lists no part", ErrSourceBusy)
-		}
-
-		parts = int(record.Parts)
-	}
-
 	return w.Store.SetVozSitemap(ctx, db.SetVozSitemapParams{Parts: int64(parts), MaxThreadID: newest, ReadAt: now})
 }
 
 // search looks up every keyword of the plan in the title index and returns the threads the Topic does not have, best
-// first: a thread ranks where its best keyword placed it, newer threads first among equals; at most maxThreads.
+// first: a thread ranks where its best keyword placed it, newer threads first among equals; at most maxThreads. The
+// threads the Topic has are left out before each keyword's perKeyword applies, so a keyword whose best threads were
+// read by an earlier Run brings the next ones (CodeRabbit on #50).
 func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, error) {
 	known, err := w.knownThreads(ctx)
 	if err != nil {
@@ -363,7 +378,7 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, er
 			return nil, fmt.Errorf("searching: %w", err)
 		}
 
-		titles, err := w.Store.SearchVozTitles(ctx, strings.Fields(voz.Fold(query)), perKeyword)
+		titles, err := w.Store.SearchVozTitles(ctx, strings.Fields(voz.Fold(query)), perKeyword, known)
 		if err != nil {
 			return nil, err
 		}
@@ -371,10 +386,6 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, er
 		fresh := 0
 
 		for r, t := range titles {
-			if known[t.ThreadID] {
-				continue
-			}
-
 			if best, seen := rank[t.ThreadID]; !seen {
 				rank[t.ThreadID] = r
 				fresh++
