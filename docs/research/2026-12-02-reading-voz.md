@@ -34,8 +34,9 @@ browser window. robots.txt disallows `/search/`.
 - Downloading every part took 11.0 seconds: 115.5 MB of XML, 30.6 MB on the wire with gzip.
 - The newest thread on two busy forums was 1,304,539, so the sitemap lagged about 209 threads behind the live site
   that day.
-- Ids missing from the sitemap are threads a logged-out reader cannot see: in ids 1,100,000 to 1,100,400, 84 of 400
-  are absent, and the 8 sampled all return 404.
+- In ids 1,100,000 to 1,100,400, 84 of 400 are absent from the sitemap, and the 8 of them sampled all return 404 to
+  a logged-out reader. That every missing id is a thread such a reader cannot see is inferred from those 8; the other
+  76 were not checked.
 - Sixteen threads sampled across the id range date the ids: id 1 was posted on 2020-03-09, id 600,003 on
   2022-08-08, id 1,000,000 on 2024-08-19 and id 1,300,000 on 2026-11-19. Voz as it is now started in March 2020.
 - Voz runs XenForo 2.3 (`<html id="XF" data-xf="2.3">`), which writes the sitemap from what guests may see.
@@ -55,8 +56,9 @@ browser window. robots.txt disallows `/search/`.
 
 - DuckDuckGo in a real browser window with a fresh profile answered 41 queries that day without a challenge. The
   test script waited a fixed 6.2 seconds on every page, so it took about 6.5 seconds a query; read as soon as the
-  results appear, a query took 0.9 to 1.9 seconds (see [A first answer in seconds](2026-12-02-a-first-answer-in-seconds.md)). A plain request to `html.duckduckgo.com` got HTTP 202 and no results, and
-  a headless browser got the page "Unfortunately, bots use DuckDuckGo too".
+  results appear, a query took 0.9 to 1.9 seconds (see
+  [A first answer in seconds](2026-12-02-a-first-answer-in-seconds.md)). A plain request to `html.duckduckgo.com`
+  got HTTP 202 and no results, and a headless browser got the page "Unfortunately, bots use DuckDuckGo too".
 - Google showed a captcha on the first query and Bing a challenge from the second.
 - Cốc Cốc returned Voz threads, but each result is a redirect (`coccoc.com/composer/goto?url=...`) with the slug cut
   short, so the thread id needs one more request per result.
@@ -119,8 +121,9 @@ browser window. robots.txt disallows `/search/`.
   only the opening post. Laptops for students had 5 of 5; Tam Đảo homestays, Grab or Be, and phở in Hà Nội had 1 of 5
   each.
 - Examples of specific answers: a hotel in Đà Nẵng at 150k a night found on Booking; renting an AB scooter in Đà Lạt
-  for 100k to 120k a day through the hotel; braces for 30 million paid by the month; 8 to 10 million a month called fair
-  for a fresher Java developer; dentists named by place (Bệnh viện Răng Hàm Mặt Trung ương, the faculty at Đại học Y Dược).
+  for 100k to 120k a day through the hotel; braces for 30 million paid by the month; 8 to 10 million a month called
+  fair for a fresher Java developer; dentists named by place (Bệnh viện Răng Hàm Mặt Trung ương, the faculty at Đại
+  học Y Dược).
 - What gets in the way:
   - shops answering in threads, with phone numbers, Shopee links and link previews of their pages;
   - answers moved to private messages ("inbox", "ib mình");

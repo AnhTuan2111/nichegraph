@@ -45,8 +45,10 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   threads and the footers Voz's apps add. A post left with no text is skipped; the first post starts with the
   thread's title; a reply's parent is the post it quotes, or else the first post. `Gone` reads page 1 of each thread
   again and names those that answer 404 (`ErrGone`). Requests go only to the sitemap and `/t/<id>/` pages, at most 4
-  at once, with the User-Agent `NicheGraph/<version>` and a one-minute timeout; a 403, 429, 5xx or a request with no
-  answer is sent four times in all, after random waits of up to 1, 2 and 4 seconds.
+  at once, with the User-Agent `NicheGraph/<version>` and a one-minute timeout; a redirect is followed only to the same
+  sitemap or thread on the same host, and a post read on an earlier page is not added again. A 403, 429, 5xx or a
+  request with no answer is sent four times in all, after random waits of up to 1, 2 and 4 seconds. When the sitemap
+  has fewer parts than the part asked for, `Titles` reads its last part.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
   answer against the schema (`santhosh-tekuri/jsonschema`). Three Runtimes exist: Claude Code (`claude -p` with the
   schema, the prompt on stdin, the person's own settings, MCP servers and skills left out), Codex (`codex exec
@@ -71,10 +73,11 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 - `internal/run`: drives a Run. When the Topic's last check is over 48 hours old, it reads page 1 of the Topic's
   threads again and deletes those Voz answers 404 for, with what rests on them alone. While the model plans, it builds
   the title index on its first use, or adds the newest threads of the sitemap's last parts once the index is a day
-  old; a Run with no index that cannot read the sitemap fails. It looks up each keyword in the index as a phrase,
-  then as all its words, 20 threads a keyword at most, and keeps those the Topic does not have, by their best rank and
-  newest first among equals, 40 at most. It reads them 4 at a time, leaving out a thread that is gone or fails, and
-  fails only when not one could be read. It flags advertising by a phone number or words such as "inbox", "zalo";
+  old, one Run at a time since every Topic shares the index; a Run with no index that cannot read the sitemap fails.
+  It looks up each keyword in the index as a phrase, then as all its words, leaving out the threads the Topic has,
+  20 threads a keyword at most, and keeps them by their best rank and newest first among equals, 40 at most. It reads
+  them 4 at a time, leaving out a thread that is gone or fails, and fails only when not one could be read. It flags
+  advertising by a phone number or words such as "inbox", "zalo";
   sends threads to the model in batches of about 2,400 tokens (characters divided by 3); and stores each batch's
   Posts with the graph taken from them in one transaction, merging an Entity of the same normalised name and type,
   storing a type that is not in `internal/nodetype` as "other", and dropping any item that names a Post outside its
@@ -87,14 +90,14 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 | `topics` | id, title, created time, when its Posts were last read again by id |
 | `settings` | the app's settings, one row per key (`runtime`, `language`) |
 | `runs` | id, Topic, question, Runtime (`claude-code`, `codex`, `gemini-api`), status (`running`, `succeeded`, `failed`), error of a failed Run, start and end times |
-| `searches` | each search of a Run: where it ran (`voz-index`), keyword, threads found, new threads, error |
+| `searches` | each search of a Run: where it ran (`voz-index`), keyword, threads found that the Topic did not have, those of them no earlier keyword of the Run found, error |
 | `authors` | user names, unique within their source (`voz`), shared by every Topic |
 | `posts` | a Topic's Posts: source id (`voz:<thread>:<post>`), parent, Author, text, link, date, advertising flag |
 | `entities` | name, normalised name, type (a key of `internal/nodetype`), description; one per normalised name and type in a Topic |
 | `relationships` | two Entities and a description; one per pair in a Topic |
 | `claims` | an Entity and a text; one per normalised text about an Entity |
 | `entity_posts`, `relationship_posts`, `claim_posts` | the Posts behind each item |
-| `voz_titles` | the title index, an FTS5 table: every thread the sitemap lists, its title without diacritics and its id |
+| `voz_titles` | the title index, an FTS5 table: every thread the sitemap lists, its title without diacritics, its id as the rowid |
 | `voz_sitemap` | one row: how many parts the sitemap had, the newest thread indexed, when the sitemap was read |
 
 Every Post, Entity, Relationship, Claim and link records the Run that added it; deleting a Topic's latest Run undoes

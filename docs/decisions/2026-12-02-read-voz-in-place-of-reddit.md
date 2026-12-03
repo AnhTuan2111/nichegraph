@@ -47,11 +47,14 @@ What Voz offers and asks, as read on 2026-12-02 ([research](../research/2026-12-
    hours old, page 1 of each thread the Topic holds Posts of is read again. A thread that answers 404 is deleted with
    its Posts, and with every Entity, Relationship and Claim left with no Post behind it. A check that fails for any
    other reason leaves the last check time unchanged. The 48 hours are the earlier ADR's; Voz names no period.
-5. **Requests.** Only paths robots.txt allows to every agent: the sitemap, `/t/<id>/` and `/t/<id>/page-<n>`. At
+5. **Requests.** Only paths robots.txt allows to every agent: the sitemap, `/t/<id>/` and `/t/<id>/page-<n>`, and
+   a redirect only to the same sitemap or thread on the same host, as Voz moves `/t/<id>/` to `/t/<slug>.<id>/`. At
    most 4 requests at once. A request Voz refuses (403, 429) or fails (5xx, or no answer) is sent four times in all,
    with a random wait of up to 1, 2 and 4 seconds before the retries. The User-Agent is `NicheGraph/<version>`. A Run
    reads at most 40 threads, and at most 10 pages of each: page 1 and the last ones.
-6. **No training.** Voz posts are never used to train or tune a model, following `ai-train=no`.
+6. **No training.** NicheGraph does not use Voz posts to train or tune a model, following `ai-train=no`. The
+   posts are sent to the model of the Runtime the person chose, to extract the graph; whether that model's provider
+   trains on them depends on the person's settings with it (Consequences).
 
 ## Alternatives considered
 
@@ -75,3 +78,5 @@ What Voz offers and asks, as read on 2026-12-02 ([research](../research/2026-12-
   not.
 - Voz posts reach the model of the Runtime the person chose. Whether that model's provider may train on them depends
   on the person's settings with that provider, which NicheGraph does not read. Not checked further.
+- Migration `00006` cannot be undone: its Down migration brings back the Reddit tables empty, not the Reddit graph.
+  Keeping that graph means copying the database file before this version first opens it.
