@@ -41,12 +41,13 @@ What Voz offers and asks, as read on 2026-12-02 ([research](../research/2026-12-
    previews, embedded threads, images and the footers Voz's apps add are not kept. The title index keeps, for every
    thread the sitemap lists, its id and the title its URL carries, without diacritics; one index serves every Topic,
    and a Run refreshes it when it is more than a day old.
-3. **Nothing gone is stored.** A thread that answers 404 when a Run reads it is left out, and so is a post left with
-   no text.
+3. **Nothing gone is stored.** A thread that answers 404 when a Run reads it or checks it again is left out, and its
+   title leaves the title index; a post left with no text is left out too.
 4. **Checking again.** When a Run of a Topic starts, and when the Topic is opened, once its last check is more than 48
    hours old, page 1 of each thread the Topic holds Posts of is read again. A thread that answers 404 is deleted with
    its Posts, and with every Entity, Relationship and Claim left with no Post behind it. A check that fails for any
-   other reason leaves the last check time unchanged. The 48 hours are the earlier ADR's; Voz names no period.
+   other reason, a page without the thread's first post included, leaves the last check time unchanged. The 48 hours
+   are the earlier ADR's; Voz names no period.
 5. **Requests.** Only paths robots.txt allows to every agent: the sitemap, `/t/<id>/` and `/t/<id>/page-<n>`, and
    a redirect only to the same sitemap or thread on the same host, as Voz moves `/t/<id>/` to `/t/<slug>.<id>/`. At
    most 4 requests at once. A request Voz refuses (403, 429) or fails (5xx, or no answer) is sent four times in all,
@@ -79,4 +80,8 @@ What Voz offers and asks, as read on 2026-12-02 ([research](../research/2026-12-
 - Voz posts reach the model of the Runtime the person chose. Whether that model's provider may train on them depends
   on the person's settings with that provider, which NicheGraph does not read. Not checked further.
 - Migration `00006` cannot be undone: its Down migration brings back the Reddit tables empty, not the Reddit graph.
-  Keeping that graph means copying the database file before this version first opens it.
+  Keeping that graph means quitting NicheGraph, from the system tray too, then copying the database file together
+  with the `-wal` and `-shm` files beside it, if there are any, before this version first opens it. In WAL mode,
+  changes already written can still sit in the `-wal` file, so the database file alone may lack them.
+- A thread taken out of the title index after a 404 is not found again if Voz shows it later, since a refresh adds
+  only threads newer than the last one it read.

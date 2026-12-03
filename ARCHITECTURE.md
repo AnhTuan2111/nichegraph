@@ -38,17 +38,17 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   profile, which other users cannot read. Migrations in
   `internal/store/migrations` are applied on open with goose.
 - `internal/store/queries` holds the SQL; `internal/store/db` is the Go that sqlc generates from it, committed.
-- `internal/source/voz`: reads Voz (`voz.vn`), a XenForo forum, logged out, with goquery and the selectors of
-  forum-dl's XenForo extractor. `Titles` reads the sitemap index robots.txt names and its parts, from a given part to
-  the last, and gives each thread's id with the title its URL carries. `Thread` reads page 1 and, for a longer thread,
-  its last pages, 10 in all at most: each post's id, author, time and text, without quotes, link previews, embedded
-  threads and the footers Voz's apps add. A post left with no text is skipped; the first post starts with the
-  thread's title; a reply's parent is the post it quotes, or else the first post. `Gone` reads page 1 of each thread
-  again and names those that answer 404 (`ErrGone`). Requests go only to the sitemap and `/t/<id>/` pages, at most 4
-  at once, with the User-Agent `NicheGraph/<version>` and a one-minute timeout; a redirect is followed only to the same
-  sitemap or thread on the same host, and a post read on an earlier page is not added again. A 403, 429, 5xx or a
-  request with no answer is sent four times in all, after random waits of up to 1, 2 and 4 seconds. When the sitemap
-  has fewer parts than the part asked for, `Titles` reads its last part.
+- `internal/source/voz`: reads Voz (`voz.vn`), a XenForo forum, logged out, with goquery and the selectors of forum-dl's
+  XenForo extractor. `Titles` reads the sitemap index robots.txt names and its parts, from a given part to the last, and
+  gives each thread's id with the title its URL carries. `Thread` reads page 1 and, for a longer thread, its last pages,
+  10 in all at most: each post's id, author, time and text, without quotes, link previews, embedded threads and the
+  footers Voz's apps add. A post left with no text is skipped; the first post starts with the thread's title; a reply's
+  parent is the post it quotes, or else the first post. `Gone` reads page 1 of each thread again and names those that
+  answer 404 (`ErrGone`); a page 1 without the thread's first post fails the check. Requests go only to the sitemap and
+  `/t/<id>/` pages, at most 4 at once, with the User-Agent `NicheGraph/<version>` and a one-minute timeout; a redirect
+  is followed only to the same sitemap or thread on the same host, and a post read on an earlier page is not added
+  again. A 403, 429, 5xx or a request with no answer is sent four times in all, after random waits of up to 1, 2 and 4
+  seconds. When the sitemap has fewer parts than the part asked for, `Titles` reads its last part.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
   answer against the schema (`santhosh-tekuri/jsonschema`). Three Runtimes exist: Claude Code (`claude -p` with the
   schema, the prompt on stdin, the person's own settings, MCP servers and skills left out), Codex (`codex exec
@@ -70,18 +70,18 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 - `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (197), each with its Phosphor icon,
   `--icon-*` colour and shadow colour, in `types.json`. The extract prompt lists the keys and the model picks one;
   the window gets each node's look from it.
-- `internal/run`: drives a Run. When the Topic's last check is over 48 hours old, it reads page 1 of the Topic's
-  threads again and deletes those Voz answers 404 for, with what rests on them alone. While the model plans, it builds
-  the title index on its first use, or adds the newest threads of the sitemap's last parts once the index is a day
-  old, one Run at a time since every Topic shares the index; a Run with no index that cannot read the sitemap fails.
-  It looks up each keyword in the index as a phrase, then as all its words, leaving out the threads the Topic has,
-  20 threads a keyword at most, and keeps them by their best rank and newest first among equals, 40 at most. It reads
-  them 4 at a time, leaving out a thread that is gone or fails, and fails only when not one could be read. It flags
-  advertising by a phone number or words such as "inbox", "zalo";
-  sends threads to the model in batches of about 2,400 tokens (characters divided by 3); and stores each batch's
-  Posts with the graph taken from them in one transaction, merging an Entity of the same normalised name and type,
-  storing a type that is not in `internal/nodetype` as "other", and dropping any item that names a Post outside its
-  batch or an unknown Entity. Progress goes to an in-process `Hub`, which drops events for a reader that falls behind.
+- `internal/run`: drives a Run. When the Topic's last check is over 48 hours old, it reads page 1 of the Topic's threads
+  again and deletes those Voz answers 404 for, with what rests on them alone. While the model plans, it builds the title
+  index on its first use, or adds the newest threads of the sitemap's last parts once the index is a day old, one Run at
+  a time since every Topic shares the index; a Run with no index that cannot read the sitemap fails. It looks up each
+  keyword in the index as a phrase, then as all its words, leaving out the threads the Topic has, 20 threads a keyword
+  at most, and keeps them by their best rank and newest first among equals, 40 at most. It reads them 4 at a time,
+  leaving out a thread that is gone or fails, and fails only when not one could be read; a thread that answers 404, when
+  read or checked, also leaves the title index. It flags advertising by a phone number or words such as "inbox", "zalo";
+  sends threads to the model in batches of about 2,400 tokens (characters divided by 3); and stores each batch's Posts
+  with the graph taken from them in one transaction, merging an Entity of the same normalised name and type, storing a
+  type that is not in `internal/nodetype` as "other", and dropping any item that names a Post outside its batch or an
+  unknown Entity. Progress goes to an in-process `Hub`, which drops events for a reader that falls behind.
 
 ## Data
 
