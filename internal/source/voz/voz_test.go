@@ -248,8 +248,9 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 			"/t/6/":  "/search/?q=laptop",
 			"/t/7/":  "/t/khac.8/",
 			"/t/9/":  "http://example.invalid/t/9/",
-			"/t/15/": "/t/15/page-2", // page 1 answered by a later page (CodeRabbit on #50)
-			"/t/17/": "/t/17/page-0", // a page number Voz never writes
+			"/t/15/": "/t/15/page-2",                    // page 1 answered by a later page (CodeRabbit on #50)
+			"/t/17/": "/t/17/page-0",                    // a page number Voz never writes
+			"/t/19/": "/t/19/page-99999999999999999999", // too large to read as a number
 		},
 	}
 	c, _ := newClient(t, s)
@@ -258,7 +259,7 @@ func TestRedirectsStayOnTheSameThread(t *testing.T) {
 	require.NoError(t, err, "Voz writes the slug before the id")
 	assert.Equal(t, "voz:5:1", th.Posts[0].ID)
 
-	for _, id := range []int64{6, 7, 9, 15, 17} {
+	for _, id := range []int64{6, 7, 9, 15, 17, 19} {
 		_, err := c.Thread(t.Context(), id)
 		require.ErrorContains(t, err, "a redirect this client does not follow", "thread %d", id)
 	}

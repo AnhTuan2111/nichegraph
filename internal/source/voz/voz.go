@@ -119,13 +119,19 @@ var (
 	threadRoute  = regexp.MustCompile(`^/t/(?:[^/]*\.)?(\d+)/(?:page-(\d+))?$`)
 )
 
-// pageOf is the page number in a threadRoute match: 1 when the path names no page.
+// pageOf is the page number in a threadRoute match: 1 when the path names no page, and 0, which no page has, when the
+// number is too large to read (CodeRabbit on #50).
 func pageOf(m []string) int {
-	if n, err := strconv.Atoi(m[2]); err == nil {
-		return n
+	if m[2] == "" {
+		return 1
 	}
 
-	return 1
+	n, err := strconv.Atoi(m[2])
+	if err != nil {
+		return 0
+	}
+
+	return n
 }
 
 // sameTarget lets a request follow a redirect only on the same host and to the same thing: a sitemap to the same
