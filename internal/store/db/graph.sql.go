@@ -11,17 +11,17 @@ import (
 )
 
 const addPost = `-- name: AddPost :one
-INSERT INTO posts (topic_id, run_id, reddit_id, parent_reddit_id, author_id, text, link, posted_at, is_ad)
+INSERT INTO posts (topic_id, run_id, source_id, parent_source_id, author_id, text, link, posted_at, is_ad)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (topic_id, reddit_id) DO UPDATE SET reddit_id = excluded.reddit_id
+ON CONFLICT (topic_id, source_id) DO UPDATE SET source_id = excluded.source_id
 RETURNING id
 `
 
 type AddPostParams struct {
 	TopicID        int64
 	RunID          int64
-	RedditID       string
-	ParentRedditID sql.NullString
+	SourceID       string
+	ParentSourceID sql.NullString
 	AuthorID       int64
 	Text           string
 	Link           string
@@ -33,8 +33,8 @@ func (q *Queries) AddPost(ctx context.Context, arg AddPostParams) (int64, error)
 	row := q.db.QueryRowContext(ctx, addPost,
 		arg.TopicID,
 		arg.RunID,
-		arg.RedditID,
-		arg.ParentRedditID,
+		arg.SourceID,
+		arg.ParentSourceID,
 		arg.AuthorID,
 		arg.Text,
 		arg.Link,
@@ -47,13 +47,13 @@ func (q *Queries) AddPost(ctx context.Context, arg AddPostParams) (int64, error)
 }
 
 const addSearch = `-- name: AddSearch :exec
-INSERT INTO searches (run_id, subreddit, query, found, new, error, searched_at)
+INSERT INTO searches (run_id, place, query, found, new, error, searched_at)
 VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type AddSearchParams struct {
 	RunID      int64
-	Subreddit  string
+	Place      string
 	Query      string
 	Found      int64
 	New        int64
@@ -64,7 +64,7 @@ type AddSearchParams struct {
 func (q *Queries) AddSearch(ctx context.Context, arg AddSearchParams) error {
 	_, err := q.db.ExecContext(ctx, addSearch,
 		arg.RunID,
-		arg.Subreddit,
+		arg.Place,
 		arg.Query,
 		arg.Found,
 		arg.New,
@@ -95,21 +95,6 @@ func (q *Queries) DeleteEntitiesWithoutPosts(ctx context.Context, topicID int64)
 	return err
 }
 
-const deletePost = `-- name: DeletePost :exec
-DELETE FROM posts
-WHERE topic_id = ? AND reddit_id = ?
-`
-
-type DeletePostParams struct {
-	TopicID  int64
-	RedditID string
-}
-
-func (q *Queries) DeletePost(ctx context.Context, arg DeletePostParams) error {
-	_, err := q.db.ExecContext(ctx, deletePost, arg.TopicID, arg.RedditID)
-	return err
-}
-
 const deleteRelationshipsWithoutPosts = `-- name: DeleteRelationshipsWithoutPosts :exec
 DELETE FROM relationships
 WHERE topic_id = ? AND NOT EXISTS (SELECT 1 FROM relationship_posts rp WHERE rp.relationship_id = relationships.id)
@@ -117,6 +102,22 @@ WHERE topic_id = ? AND NOT EXISTS (SELECT 1 FROM relationship_posts rp WHERE rp.
 
 func (q *Queries) DeleteRelationshipsWithoutPosts(ctx context.Context, topicID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteRelationshipsWithoutPosts, topicID)
+	return err
+}
+
+const deleteThreadPosts = `-- name: DeleteThreadPosts :exec
+DELETE FROM posts
+WHERE topic_id = ? AND substr(source_id, 1, length(?2)) = ?2
+`
+
+type DeleteThreadPostsParams struct {
+	TopicID int64
+	Prefix  interface{}
+}
+
+// A thread's Posts share the prefix of their source id, such as "voz:123:".
+func (q *Queries) DeleteThreadPosts(ctx context.Context, arg DeleteThreadPostsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteThreadPosts, arg.TopicID, arg.Prefix)
 	return err
 }
 
@@ -263,24 +264,24 @@ func (q *Queries) ListEntities(ctx context.Context, topicID int64) ([]Entity, er
 	return items, nil
 }
 
-const listPostRedditIDs = `-- name: ListPostRedditIDs :many
-SELECT reddit_id FROM posts
+const listPostSourceIDs = `-- name: ListPostSourceIDs :many
+SELECT source_id FROM posts
 WHERE topic_id = ?
 `
 
-func (q *Queries) ListPostRedditIDs(ctx context.Context, topicID int64) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listPostRedditIDs, topicID)
+func (q *Queries) ListPostSourceIDs(ctx context.Context, topicID int64) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listPostSourceIDs, topicID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	items := []string{}
 	for rows.Next() {
-		var reddit_id string
-		if err := rows.Scan(&reddit_id); err != nil {
+		var source_id string
+		if err := rows.Scan(&source_id); err != nil {
 			return nil, err
 		}
-		items = append(items, reddit_id)
+		items = append(items, source_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -292,7 +293,7 @@ func (q *Queries) ListPostRedditIDs(ctx context.Context, topicID int64) ([]strin
 }
 
 const listPosts = `-- name: ListPosts :many
-SELECT id, topic_id, run_id, reddit_id, parent_reddit_id, author_id, text, link, posted_at, is_ad FROM posts
+SELECT id, topic_id, run_id, source_id, parent_source_id, author_id, text, link, posted_at, is_ad FROM posts
 WHERE topic_id = ?
 ORDER BY id
 `
@@ -310,8 +311,8 @@ func (q *Queries) ListPosts(ctx context.Context, topicID int64) ([]Post, error) 
 			&i.ID,
 			&i.TopicID,
 			&i.RunID,
-			&i.RedditID,
-			&i.ParentRedditID,
+			&i.SourceID,
+			&i.ParentSourceID,
 			&i.AuthorID,
 			&i.Text,
 			&i.Link,
@@ -368,7 +369,7 @@ func (q *Queries) ListRelationships(ctx context.Context, topicID int64) ([]Relat
 }
 
 const listSearches = `-- name: ListSearches :many
-SELECT id, run_id, subreddit, "query", found, new, error, searched_at FROM searches
+SELECT id, run_id, place, "query", found, new, error, searched_at FROM searches
 WHERE run_id = ?
 ORDER BY id
 `
@@ -385,7 +386,7 @@ func (q *Queries) ListSearches(ctx context.Context, runID int64) ([]Search, erro
 		if err := rows.Scan(
 			&i.ID,
 			&i.RunID,
-			&i.Subreddit,
+			&i.Place,
 			&i.Query,
 			&i.Found,
 			&i.New,
@@ -423,13 +424,18 @@ func (q *Queries) SetPostsChecked(ctx context.Context, arg SetPostsCheckedParams
 }
 
 const upsertAuthor = `-- name: UpsertAuthor :one
-INSERT INTO authors (name) VALUES (?)
-ON CONFLICT (name) DO UPDATE SET name = excluded.name
+INSERT INTO authors (source, name) VALUES (?, ?)
+ON CONFLICT (source, name) DO UPDATE SET name = excluded.name
 RETURNING id
 `
 
-func (q *Queries) UpsertAuthor(ctx context.Context, name string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, upsertAuthor, name)
+type UpsertAuthorParams struct {
+	Source string
+	Name   string
+}
+
+func (q *Queries) UpsertAuthor(ctx context.Context, arg UpsertAuthorParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, upsertAuthor, arg.Source, arg.Name)
 	var id int64
 	err := row.Scan(&id)
 	return id, err

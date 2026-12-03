@@ -1,7 +1,8 @@
 // Package store keeps NicheGraph's data in one SQLite file on the person's machine (issue #2): one private file, one
 // connection, WAL, pragmas read back after opening, and migrations applied on open. It follows hypomnema's SQLite ADR
 // (docs/decisions/2026-11-07-sqlite.md) and its opener, internal/shared/sqlite/sqlite.go at 1de3b40. What is kept, and
-// for how long, follows docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md.
+// for how long, follows docs/decisions/2026-11-29-keep-posts-while-their-topic-exists.md and, for Voz,
+// docs/decisions/2026-12-02-read-voz-in-place-of-reddit.md.
 package store
 
 import (
@@ -32,6 +33,8 @@ type Store struct {
 	*db.Queries
 
 	sql *sql.DB
+	// vozIndex holds one token while a Run builds or refreshes the Voz title index (LockVozIndex).
+	vozIndex chan struct{}
 }
 
 // pragmas are set on open and read back, so a driver that ignored one is caught before anything is written.
@@ -76,7 +79,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		return nil, errors.Join(err, conn.Close())
 	}
 
-	return &Store{Queries: db.New(conn), sql: conn}, nil
+	return &Store{Queries: db.New(conn), sql: conn, vozIndex: make(chan struct{}, 1)}, nil
 }
 
 // Close closes the database.

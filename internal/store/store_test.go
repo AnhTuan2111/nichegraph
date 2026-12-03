@@ -163,7 +163,7 @@ func TestRunStartsAndFinishesOnce(t *testing.T) {
 
 	finish := db.FinishRunParams{
 		Status:     "failed",
-		Error:      sql.NullString{String: "Arctic Shift is busy", Valid: true},
+		Error:      sql.NullString{String: "voz is busy", Valid: true},
 		FinishedAt: sql.NullInt64{Int64: 3, Valid: true},
 		ID:         run.ID,
 	}
@@ -180,7 +180,7 @@ func TestRunStartsAndFinishesOnce(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, runs, 1)
 	assert.Equal(t, "failed", runs[0].Status)
-	assert.Equal(t, "Arctic Shift is busy", runs[0].Error.String)
+	assert.Equal(t, "voz is busy", runs[0].Error.String)
 }
 
 // The table refuses what the Run's states do not allow: an unknown Runtime, a success with an error.
@@ -256,20 +256,20 @@ func TestListEntityPostsHoldsItsClaimsPosts(t *testing.T) {
 	run, err := s.StartRun(ctx, db.StartRunParams{TopicID: topic.ID, Question: "q", Runtime: "claude-code", StartedAt: 2})
 	require.NoError(t, err)
 
-	author, err := s.UpsertAuthor(ctx, "u1")
+	author, err := s.UpsertAuthor(ctx, db.UpsertAuthorParams{Source: "voz", Name: "u1"})
 	require.NoError(t, err)
 
 	post := func(id string, at int64) int64 {
 		p, err := s.AddPost(ctx, db.AddPostParams{
-			TopicID: topic.ID, RunID: run.ID, RedditID: id, AuthorID: author, Text: id, Link: "https://www.reddit.com/" + id,
+			TopicID: topic.ID, RunID: run.ID, SourceID: id, AuthorID: author, Text: id, Link: "https://voz.vn/t/" + id,
 			PostedAt: at,
 		})
 		require.NoError(t, err)
 
 		return p
 	}
-	own, claimOnly := post("t3_own", 10), post("t1_claim", 20)
-	post("t3_other", 30) // a Post of the Topic about something else
+	own, claimOnly := post("voz:1:10", 10), post("voz:1:20", 20)
+	post("voz:2:30", 30) // a Post of the Topic about something else
 
 	entity, err := s.UpsertEntity(ctx, db.UpsertEntityParams{
 		TopicID: topic.ID, RunID: run.ID, Name: "Sapa", NormName: "sapa", Type: "place",
@@ -289,8 +289,8 @@ func TestListEntityPostsHoldsItsClaimsPosts(t *testing.T) {
 
 	ids := make([]string, 0, len(rows))
 	for _, r := range rows {
-		ids = append(ids, r.RedditID)
+		ids = append(ids, r.SourceID)
 	}
 
-	assert.Equal(t, []string{"t3_own", "t1_claim"}, ids, "its own and its Claim's, oldest first, once each")
+	assert.Equal(t, []string{"voz:1:10", "voz:1:20"}, ids, "its own and its Claim's, oldest first, once each")
 }

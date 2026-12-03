@@ -9,8 +9,9 @@ import (
 )
 
 type Author struct {
-	ID   int64
-	Name string
+	ID     int64
+	Source string
+	Name   string
 }
 
 type Claim struct {
@@ -48,8 +49,8 @@ type Post struct {
 	ID             int64
 	TopicID        int64
 	RunID          int64
-	RedditID       string
-	ParentRedditID sql.NullString
+	SourceID       string
+	ParentSourceID sql.NullString
 	AuthorID       int64
 	Text           string
 	Link           string
@@ -86,7 +87,7 @@ type Run struct {
 type Search struct {
 	ID         int64
 	RunID      int64
-	Subreddit  string
+	Place      string
 	Query      string
 	Found      int64
 	New        int64
@@ -104,4 +105,15 @@ type Topic struct {
 	Title          string
 	CreatedAt      int64
 	PostsCheckedAt sql.NullInt64
+}
+
+type VozSitemap struct {
+	ID          int64
+	Parts       int64
+	MaxThreadID int64
+	ReadAt      int64
+}
+
+type VozTitle struct {
+	Title string
 }

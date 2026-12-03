@@ -100,7 +100,7 @@ type Codex struct {
 func (Codex) Name() string { return "codex" }
 
 // codexFeaturesOff are the Codex features that give the model a tool, from `codex features list` (codex-cli 0.172.0).
-// Reddit text is in the prompt, so a post could ask Codex to read a file, open a URL or act in the ChatGPT apps of the
+// Forum text is in the prompt, so a post could ask Codex to read a file, open a URL or act in the ChatGPT apps of the
 // person's account; with these off Codex listed no tool that reaches the machine, the web or the account (issue #43).
 var codexFeaturesOff = []string{
 	"shell_tool", "unified_exec", "code_mode_host",

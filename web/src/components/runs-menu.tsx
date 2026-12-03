@@ -11,13 +11,15 @@ type StepStatus = "done" | "current" | "pending" | "error"
 const order: StepID[] = ["plan", "search", "flag", "extract", "merge"]
 
 // Where a Run is, from its last event (internal/run, Event): which of the five steps of #1 it is on, and the figures.
+// "Tìm thread" covers Voz's steps (issue #49): reading the thread list, searching it, reading the threads found.
 export type Progress = {
   step: StepID | "done"
   failed: boolean
   message: string
   posts: number
+  index: [number, number]
   searches: [number, number]
-  comments: [number, number]
+  threads: [number, number]
   batches: [number, number]
   sourceBusy: boolean
 }
@@ -28,8 +30,9 @@ export function emptyProgress(): Progress {
     failed: false,
     message: "",
     posts: 0,
+    index: [0, 0],
     searches: [0, 0],
-    comments: [0, 0],
+    threads: [0, 0],
     batches: [0, 0],
     sourceBusy: false,
   }
@@ -42,16 +45,18 @@ export function advance(p: Progress, e: RunEvent): Progress {
     case "plan":
       next.step = "plan"
       break
+    case "index":
+      // The thread list is read while the model plans, so the step stays where it is.
+      next.index = [e.done ?? 0, e.total ?? 0]
+      break
     case "search":
       next.step = "search"
       next.searches = [e.done ?? 0, e.total ?? 0]
       next.posts = e.posts ?? next.posts
-      next.sourceBusy = Boolean(e.message?.includes("busy"))
       break
-    case "comments":
+    case "read":
       next.step = "search"
-      next.comments = [e.done ?? 0, e.total ?? 0]
-      next.sourceBusy = false
+      next.threads = [e.done ?? 0, e.total ?? 0]
       break
     case "extract":
       next.step = "extract"
@@ -116,14 +121,17 @@ function RunItem({ run, number, progress }: { run: Run; number: number; progress
 
   const meta = (step: StepID): string => {
     if (!progress) return ""
+    const [iDone, iTotal] = progress.index
     const [sDone, sTotal] = progress.searches
-    const [cDone, cTotal] = progress.comments
+    const [tDone, tTotal] = progress.threads
     const [bDone, bTotal] = progress.batches
     switch (step) {
       case "plan":
         return ""
       case "search":
-        return cTotal ? t.postsOf(cDone, cTotal) : sTotal ? `${sDone}/${sTotal}` : ""
+        if (tTotal) return t.threadsOf(tDone, tTotal)
+        if (iTotal && iDone < iTotal) return t.stepMeta.index(iDone, iTotal)
+        return sTotal ? `${sDone}/${sTotal}` : ""
       case "flag":
         return ""
       case "extract":

@@ -3,7 +3,7 @@ package run
 import (
 	"unicode/utf8"
 
-	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
+	"github.com/AnhTuan2111/nichegraph/internal/source/voz"
 )
 
 const (
@@ -18,16 +18,16 @@ const (
 	batchChars    = batchTokens * charsPerToken
 )
 
-// thread is a post with the comments under it, in the order they were read.
+// thread is a thread's first post with the replies read under it, in page order.
 type thread struct {
-	post     arcticshift.Post
-	comments []arcticshift.Post
+	post     voz.Post
+	comments []voz.Post
 }
 
 // batch is the Posts of one extract call. continues is true when the next batch holds more of the same long thread:
 // the Run stores a thread's parts together, so a part that fails leaves none of the thread stored (CodeRabbit on #13).
 type batch struct {
-	posts     []arcticshift.Post
+	posts     []voz.Post
 	continues bool
 }
 
@@ -37,7 +37,7 @@ type batch struct {
 func batches(threads []thread) []batch {
 	var (
 		out     []batch
-		current []arcticshift.Post
+		current []voz.Post
 		size    int
 	)
 
@@ -70,14 +70,14 @@ func batches(threads []thread) []batch {
 		// Too long for one batch: it gets batches of its own, the post first in each.
 		flush()
 
-		current, size = []arcticshift.Post{t.post}, length(t.post)
+		current, size = []voz.Post{t.post}, length(t.post)
 
 		for _, c := range t.comments {
 			if size+length(c) > batchChars && len(current) > 1 {
 				flush()
 				out[len(out)-1].continues = true
 
-				current, size = []arcticshift.Post{t.post}, length(t.post)
+				current, size = []voz.Post{t.post}, length(t.post)
 			}
 
 			current = append(current, c)
@@ -92,6 +92,6 @@ func batches(threads []thread) []batch {
 	return out
 }
 
-func length(p arcticshift.Post) int {
+func length(p voz.Post) int {
 	return utf8.RuneCountInString(p.Text)
 }

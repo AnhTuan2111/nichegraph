@@ -16,3 +16,5 @@ stays as written once dated; newer findings go in a newer note.
 | 2026-11-30 | [A calm graph and fluid motion](2026-11-30-calm-graph-and-fluid-motion.md) |
 | 2026-11-30 | [Sources after Reddit](2026-11-30-sources-after-reddit.md) |
 | 2026-11-30 | [Reading public posts on each source](2026-11-30-reading-public-posts.md) |
+| 2026-12-02 | [Reading Voz](2026-12-02-reading-voz.md) |
+| 2026-12-02 | [A first answer in seconds](2026-12-02-a-first-answer-in-seconds.md) |

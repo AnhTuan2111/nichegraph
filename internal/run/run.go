@@ -1,49 +1,60 @@
-// Package run drives a Run (issue #5): from a question to a Topic's graph, through Arctic Shift and the model. Go
-// drives the steps and the model is called to plan and to extract, each time with text in and JSON out (issue #1, "A
-// Run"; GraphRAG's indexing workflows). The numbers below were set from what was measured on 2026-11-29 (issue #5).
+// Package run drives a Run (issue #5): from a question to a Topic's graph, through Voz and the model (issue #49,
+// design in #48). Go drives the steps and the model is called to plan and to extract, each time with text in and JSON
+// out (issue #1, "A Run"; GraphRAG's indexing workflows). Voz replaced Reddit on 2026-12-02 (owner).
 package run
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/AnhTuan2111/nichegraph/internal/nodetype"
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
-	"github.com/AnhTuan2111/nichegraph/internal/source/arcticshift"
+	"github.com/AnhTuan2111/nichegraph/internal/source/voz"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
 	"github.com/AnhTuan2111/nichegraph/internal/store/db"
 )
 
 const (
-	// maxSearches caps the searches of one Run: on 2026-11-29 all 21 Posts came within the first 11 of 39 searches.
-	maxSearches = 20
-	// maxDrySearches stops the search earlier, after this many searches in a row found no Post the Run did not
-	// have; the longest such stretch measured before a new Post was 6.
-	maxDrySearches = 10
-	// maxNewPosts caps the new Posts one Run reads comments for and extracts; a tree took about 1.2 seconds, so the cap
-	// bounds the extract calls more than the reading (estimated, to be tuned).
-	maxNewPosts = 100
-	// recheckAfter is how old a Topic's last check may be before a Run reads its Posts again by id: Reddit recommends
-	// deleting stored user data within 48 hours (ADR on keeping Posts, decision 4).
+	// maxThreads caps the threads one Run reads and extracts: at most 40 (issue #48, item 6), a first number to tune
+	// once #47's grading runs on Voz.
+	maxThreads = 40
+	// perKeyword is how many threads one keyword may bring from the title index. The measure of 2026-12-02 graded the
+	// best 10 of each question; 20 leaves room for the threads a Topic already has.
+	perKeyword = 20
+	// readers is how many threads are read at once; the Voz client also caps its requests in flight.
+	readers = 4
+	// indexMaxAge is how old the title index may be before a Run reads the sitemap's last part again (issue #48,
+	// item 8). Voz rewrote its sitemap once on 2026-12-02 (lastmod 05:39 UTC) and it lagged 209 threads that day.
+	indexMaxAge = 24 * time.Hour
+	// recheckAfter is how old a Topic's last check may be before a Run reads its threads again (ADR on reading Voz,
+	// decision 4: the 48 hours of the ADR on keeping Posts, kept for Voz).
 	recheckAfter = 48 * time.Hour
+	// unknownAuthor names a post whose article carries no author.
+	unknownAuthor = "?"
 )
 
-// ErrSourceBusy fails a Run whose every search failed (the screen "Arctic Shift overloaded" in #1).
-var ErrSourceBusy = errors.New("every search failed: arctic shift is busy")
+// ErrSourceBusy fails a Run when Voz does not answer: its thread list could not be read and no title index was built
+// before, or not one of the threads found could be read. The page shows it as "Voz không trả lời" (Figma, the screen
+// that was "Arctic Shift quá tải" in #1).
+var ErrSourceBusy = errors.New("voz is busy")
 
 // ErrRunGoing refuses a Run on a Topic that already has one going.
 var ErrRunGoing = errors.New("the topic already has a run going")
 
-// Source is where Posts come from; *arcticshift.Client is the real one, tests use a fake.
+// Source is where Posts come from; *voz.Client is the real one, tests use a fake.
 type Source interface {
-	SearchPosts(ctx context.Context, subreddit, query string) ([]arcticshift.Post, error)
-	Comments(ctx context.Context, postID string) ([]arcticshift.Post, error)
-	Gone(ctx context.Context, ids []string) (map[string]bool, error)
+	Titles(ctx context.Context, from int, each func(part, parts int, titles []voz.Title) error) error
+	Thread(ctx context.Context, id int64) (voz.Thread, error)
+	Gone(ctx context.Context, ids []int64) (map[int64]bool, error)
 }
 
 // Runner runs Runs.
@@ -123,13 +134,20 @@ func (w *work) publish(e Event) {
 	w.Events.Publish(e)
 }
 
+// do runs the steps. The title index is read while the model plans, since neither needs the other and the first
+// build of the index takes about 20 seconds (docs/research/2026-12-02-reading-voz.md); time comes first (owner,
+// 2026-12-02).
 func (w *work) do(ctx context.Context) error {
 	w.check(ctx)
 
+	indexed := make(chan error, 1)
+
+	go func() { indexed <- w.index(ctx) }()
+
 	w.publish(Event{Step: StepPlan})
 
-	plan, err := runtime.Plan(ctx, w.Runtime, w.question)
-	if err != nil {
+	plan, planErr := runtime.Plan(ctx, w.Runtime, w.question)
+	if err := errors.Join(planErr, <-indexed); err != nil {
 		return err
 	}
 
@@ -138,14 +156,17 @@ func (w *work) do(ctx context.Context) error {
 		return err
 	}
 
-	threads := w.comments(ctx, found)
+	threads, err := w.read(ctx, found)
+	if err != nil {
+		return err
+	}
 
 	return w.extract(ctx, threads)
 }
 
-// check reads the Topic's Posts again by id when the last check is older than recheckAfter, and deletes those now
-// deleted or removed on Reddit with what rests on them alone (ADR, decision 4). A failed check is reported and leaves
-// the time unchanged, and the Run goes on.
+// check reads page 1 of the Topic's threads again when the last check is older than recheckAfter, and deletes the
+// threads Voz now answers 404 for with what rests on them alone (ADR on reading Voz, decision 4). A failed check is
+// reported and leaves the time unchanged, and the Run goes on.
 func (w *work) check(ctx context.Context) {
 	topic, err := w.Store.GetTopic(ctx, w.topicID)
 	if err != nil {
@@ -159,7 +180,7 @@ func (w *work) check(ctx context.Context) {
 		return
 	}
 
-	ids, err := w.Store.ListPostRedditIDs(ctx, w.topicID)
+	ids, err := w.knownThreads(ctx)
 	if err != nil {
 		w.publish(Event{Step: StepCheck, Message: "listing posts: " + err.Error()})
 
@@ -168,21 +189,36 @@ func (w *work) check(ctx context.Context) {
 
 	w.publish(Event{Step: StepCheck, Total: len(ids)})
 
-	gone := map[string]bool{}
+	gone := map[int64]bool{}
 
 	if len(ids) > 0 {
 		gone, err = w.Source.Gone(ctx, ids)
 		if err != nil {
-			w.publish(Event{Step: StepCheck, Message: "checking posts: " + err.Error()})
+			w.publish(Event{Step: StepCheck, Message: "checking threads: " + err.Error()})
 
 			return
 		}
 	}
 
+	removed := make([]int64, 0, len(gone))
+	for id := range gone {
+		removed = append(removed, id)
+	}
+
+	// A gone thread leaves the title index too, so no Run reads it again, and before the check is recorded, so a check
+	// cut off in between is made again rather than leaving its title behind (CodeRabbit on #50).
+	if err := w.evict(ctx, removed); err != nil {
+		w.publish(Event{Step: StepCheck, Message: err.Error()})
+
+		return
+	}
+
 	err = w.Store.Tx(ctx, func(q *db.Queries) error {
 		for id := range gone {
-			if err := q.DeletePost(ctx, db.DeletePostParams{TopicID: w.topicID, RedditID: id}); err != nil {
-				return fmt.Errorf("deleting %s: %w", id, err)
+			if err := q.DeleteThreadPosts(ctx, db.DeleteThreadPostsParams{
+				TopicID: w.topicID, Prefix: threadPrefix(id),
+			}); err != nil {
+				return fmt.Errorf("deleting thread %d: %w", id, err)
 			}
 		}
 
@@ -203,6 +239,23 @@ func (w *work) check(ctx context.Context) {
 	w.publish(Event{Step: StepCheck, Done: len(ids), Total: len(ids), Message: fmt.Sprintf("%d deleted", len(gone))})
 }
 
+// evict takes threads Voz answered 404 for out of the title index, under the index lock, so a build or refresh going
+// on at the same time does not add them back (CodeRabbit on #50).
+func (w *work) evict(ctx context.Context, ids []int64) error {
+	if len(ids) == 0 {
+		return nil
+	}
+
+	unlock, err := w.Store.LockVozIndex(ctx)
+	if err != nil {
+		return err
+	}
+
+	defer unlock()
+
+	return w.Store.RemoveVozTitles(ctx, ids)
+}
+
 func deleteWithoutPosts(ctx context.Context, q *db.Queries, topicID int64) error {
 	for _, del := range []func(context.Context, int64) error{
 		q.DeleteClaimsWithoutPosts, q.DeleteRelationshipsWithoutPosts, q.DeleteEntitiesWithoutPosts,
@@ -219,103 +272,261 @@ func deleteWithoutPosts(ctx context.Context, q *db.Queries, topicID int64) error
 	return nil
 }
 
-// search runs the plan keyword by keyword, each keyword in every subreddit, one request at a time, until maxSearches,
-// or maxDrySearches in a row found nothing new. It returns the Posts the Topic does not have, in the order found.
-func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]arcticshift.Post, error) {
-	known, err := w.Store.ListPostRedditIDs(ctx, w.topicID)
+// threadPrefix is the start of the source ids of a Voz thread's Posts ("voz:<thread>:<post>").
+func threadPrefix(id int64) string {
+	return "voz:" + strconv.FormatInt(id, 10) + ":"
+}
+
+// knownThreads returns the Voz threads the Topic has Posts of, in order.
+func (w *work) knownThreads(ctx context.Context) ([]int64, error) {
+	ids, err := w.Store.ListPostSourceIDs(ctx, w.topicID)
 	if err != nil {
 		return nil, fmt.Errorf("listing posts: %w", err)
 	}
 
-	seen := make(map[string]bool, len(known))
-	for _, id := range known {
-		seen[id] = true
-	}
+	var threads []int64
 
-	var (
-		found            []arcticshift.Post
-		searches, failed int
-		dry              int
-		total            = min(maxSearches, len(plan.Queries)*len(plan.Subreddits))
-	)
+	for _, id := range ids {
+		parts := strings.Split(id, ":")
+		if len(parts) != 3 || parts[0] != "voz" {
+			continue
+		}
 
-search:
-	for _, query := range plan.Queries {
-		for _, subreddit := range plan.Subreddits {
-			if searches == maxSearches || dry == maxDrySearches {
-				break search
-			}
-
-			if err := ctx.Err(); err != nil {
-				return nil, fmt.Errorf("searching: %w", err)
-			}
-
-			searches++
-
-			posts, err := w.Source.SearchPosts(ctx, subreddit, query)
-
-			fresh := 0
-
-			for _, p := range posts {
-				if !seen[p.ID] {
-					seen[p.ID] = true
-					found = append(found, p)
-					fresh++
-				}
-			}
-
-			message := ""
-			if err != nil {
-				failed++
-				message = err.Error()
-			}
-
-			if fresh == 0 {
-				dry++
-			} else {
-				dry = 0
-			}
-
-			if err := w.Store.AddSearch(ctx, db.AddSearchParams{
-				RunID: w.runID, Subreddit: subreddit, Query: query, Found: int64(len(posts)), New: int64(fresh),
-				Error: store.NullString(message), SearchedAt: w.millis(),
-			}); err != nil {
-				return nil, fmt.Errorf("recording a search: %w", err)
-			}
-
-			w.publish(Event{Step: StepSearch, Done: searches, Total: total, Posts: len(found), Message: message})
+		if thread, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
+			threads = append(threads, thread)
 		}
 	}
 
-	if searches > 0 && failed == searches {
-		return nil, ErrSourceBusy
-	}
+	slices.Sort(threads)
 
-	return found, nil
+	return slices.Compact(threads), nil
 }
 
-// comments reads the comment tree of each new Post, up to maxNewPosts. A tree that fails is reported and its Post is
-// kept without comments; a tree with collapsed comments keeps what was read.
-func (w *work) comments(ctx context.Context, found []arcticshift.Post) []thread {
-	found = found[:min(len(found), maxNewPosts)]
-	threads := make([]thread, 0, len(found))
+// index builds the Voz title index from the sitemap on its first use, and later, once it is older than indexMaxAge,
+// adds the threads of the sitemap's last part and of any new part. When Voz does not answer, an index built before
+// is searched as it is; with none, the Run fails. The index is shared by every Topic, so one Run at a time builds or
+// refreshes it, and a Run that waited reads the record the one before it left (CodeRabbit on #50).
+func (w *work) index(ctx context.Context) error {
+	unlock, err := w.Store.LockVozIndex(ctx)
+	if err != nil {
+		return err
+	}
 
-	for i, p := range found {
-		comments, err := w.Source.Comments(ctx, p.ID)
+	defer unlock()
 
-		message := ""
-		if err != nil {
-			message = err.Error()
-			if !errors.Is(err, arcticshift.ErrIncomplete) {
-				comments = nil
+	record, built, err := w.Store.VozSitemap(ctx)
+	if err != nil {
+		return err
+	}
+
+	now := w.millis()
+	if built && now-record.ReadAt < indexMaxAge.Milliseconds() {
+		return nil
+	}
+
+	from, newest := 0, int64(0)
+
+	if built {
+		from, newest = int(record.Parts)-1, record.MaxThreadID
+	} else if err := w.Store.ClearVozTitles(ctx); err != nil {
+		return err // a build cut off before had no record; its titles go, so none is added twice
+	}
+
+	known, parts := newest, 0
+
+	first := -1
+
+	err = w.Source.Titles(ctx, from, func(part, total int, titles []voz.Title) error {
+		if first < 0 {
+			first = part // past the end of a sitemap that shrank, the Source starts at its last part
+		}
+
+		parts = total
+
+		var (
+			add []store.VozTitle
+			top int64
+		)
+
+		for _, t := range titles {
+			if t.ThreadID > known {
+				add = append(add, store.VozTitle{ThreadID: t.ThreadID, Title: t.Title})
+				top = max(top, t.ThreadID)
 			}
 		}
 
-		threads = append(threads, thread{post: p, comments: comments})
-		w.publish(Event{Step: StepComments, Done: i + 1, Total: len(found), Message: message})
+		if err := w.Store.AddVozTitles(ctx, add); err != nil {
+			return err
+		}
+
+		// The newest thread moves only once its part is stored, so a part that failed is read again next time
+		// (CodeRabbit on #50).
+		newest = max(newest, top)
+		w.publish(Event{Step: StepIndex, Done: part + 1 - first, Total: total - first})
+
+		return nil
+	})
+	if err == nil && parts == 0 {
+		err = errors.New("the sitemap gave no part to read")
 	}
 
-	return threads
+	if err != nil {
+		w.publish(Event{Step: StepIndex, Message: err.Error()})
+
+		if !built {
+			return fmt.Errorf("%w: reading its thread list: %w", ErrSourceBusy, err)
+		}
+
+		// The index is searched as it is, and it is read again on the next Run since its time is left unchanged; the
+		// threads stored before the failure are recorded so the next refresh starts after them.
+		if newest > record.MaxThreadID {
+			return w.Store.SetVozSitemap(ctx, db.SetVozSitemapParams{
+				Parts: record.Parts, MaxThreadID: newest, ReadAt: record.ReadAt,
+			})
+		}
+
+		return nil
+	}
+
+	return w.Store.SetVozSitemap(ctx, db.SetVozSitemapParams{Parts: int64(parts), MaxThreadID: newest, ReadAt: now})
+}
+
+// search looks up every keyword of the plan in the title index and returns the threads the Topic does not have, best
+// first: a thread ranks where its best keyword placed it, newer threads first among equals; at most maxThreads. The
+// threads the Topic has are left out before each keyword's perKeyword applies, so a keyword whose best threads were
+// read by an earlier Run brings the next ones (CodeRabbit on #50).
+func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, error) {
+	known, err := w.knownThreads(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	rank := map[int64]int{}
+
+	for i, query := range plan.Queries {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("searching: %w", err)
+		}
+
+		titles, err := w.Store.SearchVozTitles(ctx, strings.Fields(voz.Fold(query)), perKeyword, known)
+		if err != nil {
+			return nil, err
+		}
+
+		fresh := 0
+
+		for r, t := range titles {
+			if best, seen := rank[t.ThreadID]; !seen {
+				rank[t.ThreadID] = r
+				fresh++
+			} else if r < best {
+				rank[t.ThreadID] = r
+			}
+		}
+
+		if err := w.Store.AddSearch(ctx, db.AddSearchParams{
+			RunID: w.runID, Place: "voz-index", Query: query, Found: int64(len(titles)), New: int64(fresh),
+			SearchedAt: w.millis(),
+		}); err != nil {
+			return nil, fmt.Errorf("recording a search: %w", err)
+		}
+
+		w.publish(Event{Step: StepSearch, Done: i + 1, Total: len(plan.Queries)})
+	}
+
+	ids := make([]int64, 0, len(rank))
+	for id := range rank {
+		ids = append(ids, id)
+	}
+
+	slices.SortFunc(ids, func(a, b int64) int {
+		return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(b, a))
+	})
+
+	return ids[:min(len(ids), maxThreads)], nil
+}
+
+// read reads the threads, readers at a time, and returns them in the order given. A thread that fails or is gone is
+// reported and left out, and the Run fails only when not one thread could be read and Voz failed on at least one, as
+// a Run failed only when every search failed before (issue #5). A gone thread leaves the title index, so later Runs
+// reach the threads ranked after it instead of reading it again (CodeRabbit on #50).
+func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
+	var (
+		mu     sync.Mutex
+		wg     sync.WaitGroup
+		done   int
+		failed error
+		gone   []int64
+		out    = make([]*thread, len(ids))
+		jobs   = make(chan int)
+	)
+
+	for range min(readers, len(ids)) {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for i := range jobs {
+				t, err := w.Source.Thread(ctx, ids[i])
+
+				mu.Lock()
+				done++
+
+				message := ""
+
+				switch {
+				case errors.Is(err, voz.ErrGone):
+					message = err.Error()
+					gone = append(gone, ids[i])
+				case err != nil:
+					message = err.Error()
+
+					if failed == nil {
+						failed = err
+					}
+				case len(t.Posts) > 0:
+					out[i] = &thread{post: t.Posts[0], comments: t.Posts[1:]}
+				}
+
+				w.publish(Event{Step: StepRead, Done: done, Total: len(ids), Message: message})
+				mu.Unlock()
+			}
+		}()
+	}
+
+	for i := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+
+		jobs <- i
+	}
+
+	close(jobs)
+	wg.Wait()
+
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("reading threads: %w", err)
+	}
+
+	if err := w.evict(ctx, gone); err != nil {
+		w.publish(Event{Step: StepRead, Message: err.Error()})
+	}
+
+	threads := make([]thread, 0, len(ids))
+
+	for _, t := range out {
+		if t != nil {
+			threads = append(threads, *t)
+		}
+	}
+
+	if len(threads) == 0 && failed != nil {
+		return nil, fmt.Errorf("%w: no thread could be read: %w", ErrSourceBusy, failed)
+	}
+
+	return threads, nil
 }
 
 // extract sends the new Posts to the model in batches and merges each batch, with its Posts, into the Topic's graph in
@@ -395,14 +606,14 @@ func (w *work) extract(ctx context.Context, threads []thread) error {
 
 // part is an extracted batch waiting to be stored with the rest of its thread.
 type part struct {
-	posts  []arcticshift.Post
+	posts  []voz.Post
 	result runtime.ExtractResult
 }
 
 // merge stores a batch's Posts and the graph the model took from them (issue #1, step 5). An item that names no Post
 // of the batch, or an Entity neither the batch nor the Topic has, is dropped: every item stands for "someone wrote
 // this in this Post" (issue #1, step 4).
-func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Post, existing []db.Entity,
+func (w *work) merge(ctx context.Context, q *db.Queries, batch []voz.Post, existing []db.Entity,
 	result runtime.ExtractResult, stored map[string]int64,
 ) error {
 	// postIDs holds this batch's Posts only: an item may rest only on what the model was shown.
@@ -415,13 +626,16 @@ func (w *work) merge(ctx context.Context, q *db.Queries, batch []arcticshift.Pos
 			continue
 		}
 
-		authorID, err := q.UpsertAuthor(ctx, p.Author)
+		source, _, _ := strings.Cut(p.ID, ":")
+		author := cmp.Or(p.Author, unknownAuthor)
+
+		authorID, err := q.UpsertAuthor(ctx, db.UpsertAuthorParams{Source: source, Name: author})
 		if err != nil {
-			return fmt.Errorf("storing author %s: %w", p.Author, err)
+			return fmt.Errorf("storing author %s: %w", author, err)
 		}
 
 		id, err := q.AddPost(ctx, db.AddPostParams{
-			TopicID: w.topicID, RunID: w.runID, RedditID: p.ID, ParentRedditID: store.NullString(p.ParentID),
+			TopicID: w.topicID, RunID: w.runID, SourceID: p.ID, ParentSourceID: store.NullString(p.ParentID),
 			AuthorID: authorID, Text: p.Text, Link: p.Link, PostedAt: p.CreatedAt.UnixMilli(), IsAd: boolInt(isAd(p.Text)),
 		})
 		if err != nil {

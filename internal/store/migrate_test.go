@@ -67,3 +67,61 @@ func TestMigrationMapsOldTypesByTheirIcon(t *testing.T) {
 		"Rừng thông": "tree", "Rừng Thông": "park",
 	}, got)
 }
+
+// Migration 00006 replaces Reddit with Voz (issue #49): the Reddit Posts can no longer be checked again, so they go with
+// everything that rested on them; Topics and Runs stay, and a search keeps its place under the new column name.
+func TestMigrationDropsRedditPosts(t *testing.T) {
+	t.Parallel()
+
+	conn, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "old.db"))
+	require.NoError(t, err)
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	sub, err := fs.Sub(migrations, "migrations")
+	require.NoError(t, err)
+
+	p, err := goose.NewProvider(goose.DialectSQLite3, conn, sub)
+	require.NoError(t, err)
+
+	_, err = p.UpTo(t.Context(), 5)
+	require.NoError(t, err)
+
+	_, err = conn.ExecContext(t.Context(), `
+		INSERT INTO topics (id, title, created_at, posts_checked_at) VALUES (1, 'Homestay Tam Đảo', 0, 5);
+		INSERT INTO runs (id, topic_id, question, runtime, status, started_at, finished_at)
+		VALUES (1, 1, 'q', 'claude-code', 'succeeded', 0, 1);
+		INSERT INTO searches (run_id, subreddit, query, found, new, searched_at) VALUES (1, 'VietNam', 'Tam Dao', 3, 3, 0);
+		INSERT INTO authors (id, name) VALUES (1, 'user_a');
+		INSERT INTO posts (id, topic_id, run_id, reddit_id, author_id, text, link, posted_at, is_ad)
+		VALUES (1, 1, 1, 't3_abc', 1, 'text', 'https://www.reddit.com/abc', 0, 0);
+		INSERT INTO entities (id, topic_id, run_id, name, norm_name, type, description)
+		VALUES (1, 1, 1, 'Tam Đảo', 'tam đảo', 'place', '');
+		INSERT INTO entity_posts (entity_id, post_id, run_id) VALUES (1, 1, 1);
+		INSERT INTO claims (id, topic_id, run_id, entity_id, text, norm_text) VALUES (1, 1, 1, 1, 'mát', 'mát');
+		INSERT INTO claim_posts (claim_id, post_id, run_id) VALUES (1, 1, 1);`)
+	require.NoError(t, err)
+
+	_, err = p.UpTo(t.Context(), 6)
+	require.NoError(t, err)
+
+	for table, want := range map[string]int{
+		"topics": 1, "runs": 1, "searches": 1, "authors": 0, "posts": 0, "entities": 0, "claims": 0,
+		"entity_posts": 0, "claim_posts": 0, "voz_titles": 0, "voz_sitemap": 0,
+	} {
+		var n int
+		require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&n))
+		assert.Equal(t, want, n, table)
+	}
+
+	var place string
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT place FROM searches").Scan(&place))
+	assert.Equal(t, "VietNam", place)
+
+	var checked sql.NullInt64
+	require.NoError(t, conn.QueryRowContext(t.Context(), "SELECT posts_checked_at FROM topics").Scan(&checked))
+	assert.False(t, checked.Valid, "every Topic is checked again from scratch")
+
+	_, err = p.DownTo(t.Context(), 5)
+	require.NoError(t, err, "the migration can be rolled back")
+}

@@ -96,7 +96,7 @@ function ClaimRow({
 
 function PostCard({ post, parent }: { post: Post; parent?: Post }) {
   const t = useStrings()
-  const meta = parent ? t.replyTo(post.author, parent.author) : `u/${post.author}, ${fullDate(post.postedAt)}`
+  const meta = parent ? t.replyTo(post.author, parent.author) : `${post.author}, ${fullDate(post.postedAt)}`
 
   // Figma "Post card" (5:247): card, 1px border, radius 6, padding 12 14 14, gap 8; the meta Regular 12 with "Mở bài gốc"
   // SemiBold 12 in secondary, the text Regular 14 at 150%.

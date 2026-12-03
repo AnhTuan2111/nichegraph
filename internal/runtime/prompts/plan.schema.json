@@ -1,14 +1,8 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["subreddits", "queries"],
+  "required": ["queries"],
   "properties": {
-    "subreddits": {
-      "type": "array",
-      "minItems": 1,
-      "maxItems": 5,
-      "items": { "type": "string", "pattern": "^[A-Za-z0-9_]{2,21}$" }
-    },
     "queries": {
       "type": "array",
       "minItems": 1,

@@ -23,7 +23,7 @@ WHERE id = ?;
 -- name: ListEntityClaims :many
 -- The node panel's Claims, the most Authors first, each with the Posts behind it.
 SELECT c.id, c.text, COUNT(DISTINCT p.author_id) AS authors, CAST(MIN(p.is_ad) AS INTEGER) AS all_ads,
-       CAST(group_concat(DISTINCT p.reddit_id) AS TEXT) AS post_ids
+       CAST(group_concat(DISTINCT p.source_id) AS TEXT) AS post_ids
 FROM claims c
 JOIN claim_posts cp ON cp.claim_id = c.id
 JOIN posts p ON p.id = cp.post_id
@@ -34,7 +34,7 @@ ORDER BY authors DESC, c.id;
 -- name: ListEntityPosts :many
 -- The Posts an Entity rests on, its own and those of its Claims (a Claim may rest on a Post the Entity does not; #39),
 -- oldest first, with their Author's name.
-SELECT p.reddit_id, p.parent_reddit_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
+SELECT p.source_id, p.parent_source_id, a.name AS author, p.text, p.link, p.posted_at, p.is_ad
 FROM posts p
 JOIN authors a ON a.id = p.author_id
 WHERE p.id IN (

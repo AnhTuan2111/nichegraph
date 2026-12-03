@@ -5,7 +5,7 @@
 UPDATE topics SET posts_checked_at = ? WHERE id = ?;
 
 -- name: AddSearch :exec
-INSERT INTO searches (run_id, subreddit, query, found, new, error, searched_at)
+INSERT INTO searches (run_id, place, query, found, new, error, searched_at)
 VALUES (?, ?, ?, ?, ?, ?, ?);
 
 -- name: ListSearches :many
@@ -14,18 +14,18 @@ WHERE run_id = ?
 ORDER BY id;
 
 -- name: UpsertAuthor :one
-INSERT INTO authors (name) VALUES (?)
-ON CONFLICT (name) DO UPDATE SET name = excluded.name
+INSERT INTO authors (source, name) VALUES (?, ?)
+ON CONFLICT (source, name) DO UPDATE SET name = excluded.name
 RETURNING id;
 
 -- name: AddPost :one
-INSERT INTO posts (topic_id, run_id, reddit_id, parent_reddit_id, author_id, text, link, posted_at, is_ad)
+INSERT INTO posts (topic_id, run_id, source_id, parent_source_id, author_id, text, link, posted_at, is_ad)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (topic_id, reddit_id) DO UPDATE SET reddit_id = excluded.reddit_id
+ON CONFLICT (topic_id, source_id) DO UPDATE SET source_id = excluded.source_id
 RETURNING id;
 
--- name: ListPostRedditIDs :many
-SELECT reddit_id FROM posts
+-- name: ListPostSourceIDs :many
+SELECT source_id FROM posts
 WHERE topic_id = ?;
 
 -- name: ListPosts :many
@@ -33,9 +33,10 @@ SELECT * FROM posts
 WHERE topic_id = ?
 ORDER BY id;
 
--- name: DeletePost :exec
+-- name: DeleteThreadPosts :exec
+-- A thread's Posts share the prefix of their source id, such as "voz:123:".
 DELETE FROM posts
-WHERE topic_id = ? AND reddit_id = ?;
+WHERE topic_id = ? AND substr(source_id, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix);
 
 -- name: UpsertEntity :one
 -- A merged Entity keeps its first description unless it had none.

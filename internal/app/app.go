@@ -542,7 +542,7 @@ func (s *Service) Entity(ctx context.Context, id int64) (EntityDetail, error) {
 		authors[p.Author] = true
 		d.Newest = max(d.Newest, p.PostedAt)
 		d.Posts = append(d.Posts, Post{
-			ID: p.RedditID, ParentID: p.ParentRedditID.String, Author: p.Author, Text: p.Text, Link: p.Link,
+			ID: p.SourceID, ParentID: p.ParentSourceID.String, Author: p.Author, Text: p.Text, Link: p.Link,
 			PostedAt: p.PostedAt, Ad: p.IsAd == 1,
 		})
 	}
@@ -552,13 +552,13 @@ func (s *Service) Entity(ctx context.Context, id int64) (EntityDetail, error) {
 	return d, nil
 }
 
-// Search is one search of a Run.
+// Search is one search of a Run: where it ran ("voz-index") and the keyword.
 type Search struct {
-	Subreddit string `json:"subreddit"`
-	Query     string `json:"query"`
-	Found     int64  `json:"found"`
-	New       int64  `json:"new"`
-	Error     string `json:"error"`
+	Place string `json:"place"`
+	Query string `json:"query"`
+	Found int64  `json:"found"`
+	New   int64  `json:"new"`
+	Error string `json:"error"`
 }
 
 // Searches returns what a Run searched, for the Run errors screens.
@@ -570,7 +570,7 @@ func (s *Service) Searches(ctx context.Context, runID int64) ([]Search, error) {
 
 	out := make([]Search, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Search{Subreddit: r.Subreddit, Query: r.Query, Found: r.Found, New: r.New, Error: r.Error.String})
+		out = append(out, Search{Place: r.Place, Query: r.Query, Found: r.Found, New: r.New, Error: r.Error.String})
 	}
 
 	return out, nil

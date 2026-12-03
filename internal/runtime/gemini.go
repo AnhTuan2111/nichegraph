@@ -24,11 +24,11 @@ const geminiBaseURL = "https://generativelanguage.googleapis.com/v1beta"
 const geminiRevision = "2026-05-20"
 
 // geminiTimeout bounds one request when no Client is given, so a reply that stalls halfway fails the call instead of
-// keeping the Run going until the app quits (CodeRabbit on #26); main gives Arctic Shift's client a timeout the same way.
+// keeping the Run going until the app quits (CodeRabbit on #26); main gives Voz's client a timeout the same way.
 const geminiTimeout = 5 * time.Minute
 
-// geminiAttempts bounds the tries of one call that Google answers with a rate limit or an overload, as Arctic Shift's
-// retries are bounded (internal/source/arcticshift).
+// geminiAttempts bounds the tries of one call that Google answers with a rate limit or an overload, as Voz's retries
+// are bounded (internal/source/voz).
 const geminiAttempts = 4
 
 var defaultGeminiClient = &http.Client{Timeout: geminiTimeout}

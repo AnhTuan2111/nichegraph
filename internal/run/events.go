@@ -5,18 +5,20 @@ import (
 	"sync"
 )
 
-// Step is the part of a Run an Event belongs to, in the order issue #5 lists them.
+// Step is the part of a Run an Event belongs to, in the order issue #5 lists them, with Voz's steps (issue #49).
 type Step string
 
-// The steps of a Run.
+// The steps of a Run. StepIndex reads Voz's thread list while StepPlan runs; StepSearch looks up each keyword in it;
+// StepRead reads the threads found.
 const (
-	StepCheck    Step = "check"
-	StepPlan     Step = "plan"
-	StepSearch   Step = "search"
-	StepComments Step = "comments"
-	StepExtract  Step = "extract"
-	StepDone     Step = "done"
-	StepFailed   Step = "failed"
+	StepCheck   Step = "check"
+	StepPlan    Step = "plan"
+	StepIndex   Step = "index"
+	StepSearch  Step = "search"
+	StepRead    Step = "read"
+	StepExtract Step = "extract"
+	StepDone    Step = "done"
+	StepFailed  Step = "failed"
 )
 
 // Event is one piece of a Run's progress: the step, how far it is (Done of Total, when it counts), and a short
