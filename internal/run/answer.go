@@ -28,10 +28,12 @@ var errNoThreads = errors.New("no thread found for the question")
 // answer finds the best threads for the question, has the model answer from them and stores the answer with the
 // threads it cites. The Runtime starts at once (Claude Code's process) and gets its prompt once the index is ready
 // and the threads are read. It returns the threads it read from Voz, in the answer's order, so the graph step does
-// not read them again.
-func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, error) {
+// not read them again, and those it asked Voz for in vain, which count against the Run's maxThreads (CodeRabbit on
+// #55).
+func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, []int64, error) {
 	var (
 		read    []voz.Thread
+		missed  []int64
 		sources []AnswerSource
 	)
 
@@ -40,7 +42,7 @@ func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, 
 			return "", err
 		}
 
-		threads, err := w.answerThreads(ctx, &read, &sources)
+		threads, err := w.answerThreads(ctx, &read, &missed, &sources)
 		if err != nil {
 			return "", err
 		}
@@ -58,7 +60,7 @@ func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, 
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("answering: %w", err)
+		return nil, nil, fmt.Errorf("answering: %w", err)
 	}
 
 	rows := make([]db.AddAnswerSourceParams, 0, len(sources))
@@ -69,19 +71,19 @@ func (w *work) answer(ctx context.Context, indexed <-chan error) ([]voz.Thread, 
 	}
 
 	if err := w.Store.SaveAnswer(ctx, w.runID, strings.TrimSpace(text), w.millis(), rows); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	w.publish(Event{Step: StepAnswered, Done: len(sources), Total: len(sources)})
 
-	return read, nil
+	return read, missed, nil
 }
 
 // answerThreads looks up the question's own words in the title index, records the search, and returns the best
 // threads for the prompt, numbered in the order they rank: a thread the Topic holds comes from the store, the others
 // are read at once. A thread Voz answers 404 for leaves the title index, as in the graph step; when every thread
 // failed for another reason, Voz did not answer.
-func (w *work) answerThreads(ctx context.Context, read *[]voz.Thread, sources *[]AnswerSource) (
+func (w *work) answerThreads(ctx context.Context, read *[]voz.Thread, missed *[]int64, sources *[]AnswerSource) (
 	[]runtime.AnswerThread, error,
 ) {
 	titles, err := w.Store.SearchVozTitlesAny(ctx, strings.Fields(voz.Fold(w.question)), answerThreads)
@@ -168,7 +170,9 @@ func (w *work) answerThreads(ctx context.Context, read *[]voz.Thread, sources *[
 				Number: len(threads), ThreadID: titles[i].ThreadID, Title: stored[i].Title, Link: links[i],
 				PostedAt: stored[i].Started.UnixMilli(),
 			})
-		case found[i] != nil:
+		case found[i] == nil:
+			*missed = append(*missed, titles[i].ThreadID)
+		default:
 			t := *found[i]
 			threads = append(threads, fromVoz(t))
 			*read = append(*read, t)

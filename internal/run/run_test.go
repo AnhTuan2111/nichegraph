@@ -132,6 +132,9 @@ type fakeRuntime struct {
 	answerErr error
 	prompts   []string
 	order     []string
+	// holdPlan makes the plan wait until its context ends; planEnded is closed then.
+	holdPlan  bool
+	planEnded chan struct{}
 }
 
 func (*fakeRuntime) Name() string { return "claude-code" }
@@ -159,8 +162,15 @@ func (f *fakeRuntime) Answer(_ context.Context, prompt func() (string, error), o
 	return text, nil
 }
 
-func (f *fakeRuntime) Run(_ context.Context, prompt string, schema []byte) ([]byte, error) {
+func (f *fakeRuntime) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
 	if strings.Contains(string(schema), `"queries"`) {
+		if f.holdPlan {
+			<-ctx.Done()
+			close(f.planEnded)
+
+			return nil, ctx.Err()
+		}
+
 		return json.Marshal(f.plan)
 	}
 

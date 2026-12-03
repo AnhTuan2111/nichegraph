@@ -138,12 +138,22 @@ func (w *work) publish(e Event) {
 // read, the answer written from the best threads for the question, and meanwhile the model plans the graph's search,
 // since the answer does not need the plan; the first build of the index takes about 20 seconds
 // (docs/research/2026-12-02-reading-voz.md). Time comes first (owner, 2026-12-02).
+//
+// The index and the plan run beside the answer under a context of their own: when the Run ends early, as when the
+// answer fails, they are cancelled and waited for, so a failed Run holds no index lock and calls no model (CodeRabbit
+// on #55).
 func (w *work) do(ctx context.Context) error {
 	w.check(ctx)
 
+	var side sync.WaitGroup
+	defer side.Wait()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	indexed := make(chan error, 1)
 
-	go func() { indexed <- w.index(ctx) }()
+	side.Go(func() { indexed <- w.index(ctx) })
 
 	type planned struct {
 		plan runtime.PlanResult
@@ -154,12 +164,12 @@ func (w *work) do(ctx context.Context) error {
 
 	w.publish(Event{Step: StepPlan})
 
-	go func() {
+	side.Go(func() {
 		plan, err := runtime.Plan(ctx, w.Runtime, w.question)
 		plans <- planned{plan, err}
-	}()
+	})
 
-	answered, err := w.answer(ctx, indexed)
+	answered, missed, err := w.answer(ctx, indexed)
 	if err != nil {
 		return err
 	}
@@ -169,7 +179,7 @@ func (w *work) do(ctx context.Context) error {
 		return p.err
 	}
 
-	found, err := w.search(ctx, p.plan, answered)
+	found, err := w.search(ctx, p.plan, answered, missed)
 	if err != nil {
 		return err
 	}
@@ -411,10 +421,13 @@ func (w *work) index(ctx context.Context) error {
 
 // search looks up every keyword of the plan in the title index and returns the threads the Topic does not have, best
 // first: the threads the answer read come first (issue #52), then a thread ranks where its best keyword placed it,
-// newer threads first among equals; at most maxThreads. The threads the Topic has, and those the answer read, are
-// left out before each keyword's perKeyword applies, so a keyword whose best threads were read by an earlier Run
-// brings the next ones (CodeRabbit on #50).
-func (w *work) search(ctx context.Context, plan runtime.PlanResult, answered []voz.Thread) ([]int64, error) {
+// newer threads first among equals; at most maxThreads, less the threads the answer asked Voz for in vain, so a Run
+// asks for at most maxThreads threads in all (CodeRabbit on #55). The threads the Topic has, and those the answer
+// tried, are left out before each keyword's perKeyword applies, so a keyword whose best threads were read by an
+// earlier Run brings the next ones (CodeRabbit on #50).
+func (w *work) search(ctx context.Context, plan runtime.PlanResult, answered []voz.Thread, missed []int64) (
+	[]int64, error,
+) {
 	known, err := w.knownThreads(ctx)
 	if err != nil {
 		return nil, err
@@ -425,7 +438,7 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult, answered []v
 		first = append(first, t.ID)
 	}
 
-	known = append(known, first...)
+	known = append(append(known, first...), missed...)
 
 	rank := map[int64]int{}
 
@@ -471,7 +484,7 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult, answered []v
 
 	ids = append(first, ids...)
 
-	return ids[:min(len(ids), maxThreads)], nil
+	return ids[:min(len(ids), maxThreads-len(missed))], nil
 }
 
 // read reads the threads, readers at a time, and returns them in the order given; a thread the answer read is taken

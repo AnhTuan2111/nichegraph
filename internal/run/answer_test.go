@@ -2,6 +2,7 @@ package run
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -159,4 +160,50 @@ func TestAnswerWithVozDownFailsTheRun(t *testing.T) {
 	_, err := f.runner.Run(t.Context(), f.topicID, "Homestay Tam Đảo?")
 	require.ErrorIs(t, err, ErrSourceBusy)
 	assert.Empty(t, f.rt.prompts)
+}
+
+// When the answer fails, the plan running beside it is cancelled and waited for before the Run ends, so a failed Run
+// calls no model any more (CodeRabbit on #55).
+func TestAnswerFailureStopsThePlan(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.source.add(100, "Homestay Tam Đảo", first(100, "an", "x"))
+	f.rt.answerErr = errors.New("limit reached")
+	f.rt.holdPlan = true
+	f.rt.planEnded = make(chan struct{})
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "Homestay Tam Đảo?")
+	require.ErrorContains(t, err, "limit reached")
+
+	select {
+	case <-f.rt.planEnded:
+	default:
+		t.Fatal("the Run ended while the plan was still running")
+	}
+}
+
+// A thread the answer asked Voz for in vain counts against the Run's maxThreads, so a Run asks Voz for at most
+// maxThreads threads in all (CodeRabbit on #55).
+func TestAnswerMissesCountAgainstTheCap(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	f.rt.plan = runtime.PlanResult{Queries: []string{"laptop sinh viên", "laptop văn phòng"}}
+
+	for i := range 4 {
+		f.source.add(int64(i+900), fmt.Sprintf("homestay tam đảo %d", i)) // listed, but gone from the forum
+	}
+
+	for i := range 30 {
+		f.source.add(int64(i+1), fmt.Sprintf("laptop sinh viên %d", i), first(int64(i+1), "a", "x"))
+		f.source.add(int64(i+101), fmt.Sprintf("laptop văn phòng %d", i), first(int64(i+101), "b", "y"))
+	}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "Homestay Tam Đảo?")
+	require.NoError(t, err)
+
+	read := slices.Clone(f.source.read)
+	slices.Sort(read)
+	assert.Len(t, slices.Compact(read), maxThreads, "four for the answer, the rest for the graph")
 }
