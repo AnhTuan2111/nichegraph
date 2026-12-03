@@ -46,9 +46,11 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   parent is the post it quotes, or else the first post. `Gone` reads page 1 of each thread again and names those that
   answer 404 (`ErrGone`); a page 1 without the thread's first post fails the check. Requests go only to the sitemap and
   `/t/<id>/` pages, at most 4 at once, with the User-Agent `NicheGraph/<version>` and a one-minute timeout; a redirect
-  is followed only to the same sitemap or thread on the same host, and a post read on an earlier page is not added
-  again. A 403, 429, 5xx or a request with no answer is sent four times in all, after random waits of up to 1, 2 and 4
-  seconds. When the sitemap has fewer parts than the part asked for, `Titles` reads its last part.
+  is followed only on the same host, to the same sitemap or to the same or an earlier page of the same thread. A post
+  is linked to the page Voz sent, a post read on an earlier page is not added again, and a thread that sends an earlier
+  page than asked is read no further. A 403, 429, 5xx or a request with no answer is sent four times in all, after
+  random waits of up to 1, 2 and 4 seconds. When the sitemap has fewer parts than the part asked for, `Titles` reads its
+  last part.
 - `internal/runtime`: reaches the model. A `Runtime` turns a prompt and a JSON schema into JSON, and Go validates the
   answer against the schema (`santhosh-tekuri/jsonschema`). Three Runtimes exist: Claude Code (`claude -p` with the
   schema, the prompt on stdin, the person's own settings, MCP servers and skills left out), Codex (`codex exec

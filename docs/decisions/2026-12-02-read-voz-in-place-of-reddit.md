@@ -49,10 +49,11 @@ What Voz offers and asks, as read on 2026-12-02 ([research](../research/2026-12-
    other reason, a page without the thread's first post included, leaves the last check time unchanged. The 48 hours
    are the earlier ADR's; Voz names no period.
 5. **Requests.** Only paths robots.txt allows to every agent: the sitemap, `/t/<id>/` and `/t/<id>/page-<n>`, and
-   a redirect only to the same sitemap or thread on the same host, as Voz moves `/t/<id>/` to `/t/<slug>.<id>/`. At
-   most 4 requests at once. A request Voz refuses (403, 429) or fails (5xx, or no answer) is sent four times in all,
-   with a random wait of up to 1, 2 and 4 seconds before the retries. The User-Agent is `NicheGraph/<version>`. A Run
-   reads at most 40 threads, and at most 10 pages of each: page 1 and the last ones.
+   a redirect only on the same host, to the same sitemap or to the same or an earlier page of the same thread, as Voz
+   moves `/t/<id>/` to `/t/<slug>.<id>/` and a page past the last to the last. At most 4 requests at once. A request
+   Voz refuses (403, 429) or fails (5xx, or no answer) is sent four times in all, with a random wait of up to 1, 2 and
+   4 seconds before the retries. The User-Agent is `NicheGraph/<version>`. A Run reads at most 40 threads, and at most
+   10 pages of each: page 1 and the last ones.
 6. **No training.** NicheGraph does not use Voz posts to train or tune a model, following `ai-train=no`. The
    posts are sent to the model of the Runtime the person chose, to extract the graph; whether that model's provider
    trains on them depends on the person's settings with it (Consequences).
