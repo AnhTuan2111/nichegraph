@@ -165,7 +165,10 @@ func findTool(ctx context.Context, name string) Tool {
 	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
 	defer cancel()
 
-	out, err := exec.CommandContext(ctx, path, "--version").Output() //nolint:gosec // A CLI found in PATH by name.
+	cmd := exec.CommandContext(ctx, path, "--version") //nolint:gosec // A CLI found in PATH by name.
+	runtime.HideConsole(cmd)
+
+	out, err := cmd.Output()
 	if err != nil {
 		return Tool{Found: true, Path: path}
 	}
