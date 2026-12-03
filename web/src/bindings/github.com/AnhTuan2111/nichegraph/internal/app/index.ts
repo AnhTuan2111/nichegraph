@@ -7,6 +7,7 @@ export {
 };
 
 export type {
+    AnswerSource,
     Claim,
     EntityDetail,
     GeminiKey,

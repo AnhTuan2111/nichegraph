@@ -17,14 +17,15 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   asking another question, deleting a Topic, the graph, an Entity's Claims and Posts, a Run's searches, which agent
   CLIs are installed and whether a Gemini API key is saved, saving and deleting that key, and the settings (Runtime,
   language). Runs go in the background, one per Topic, and their
-  progress reaches the window as the Wails event `run`. Besides each Entity, the graph it returns hangs each Claim on
+  progress, the answer's pieces among it, reaches the window as the Wails event `run`; a Topic comes with its latest
+  Run's answer and the threads it cites. Besides each Entity, the graph it returns hangs each Claim on
   its Entity as a node of its own.
 - `web/`: the window's front end, React 19, Vite, TypeScript, Tailwind 4 with shadcn/ui's tokens, built with pnpm into
   `web/dist` and embedded in the binary. The colours are the Figma variables (`docs/design-system.md`), the fonts the
   Figma text styles' (Be Vietnam Pro, Space Grotesk, Unbounded), the icons Phosphor's fill weight. It calls Go only
   through `web/src/data/api.ts`, over the TypeScript bindings `wails3 generate bindings` writes into
-  `web/src/bindings` (committed). Screens: the first start, a new Topic, a Topic with its graph, node panel and Runs
-  menu, and Settings, in Vietnamese or English. The graph is 3d-force-graph drawn as the approved draft: a type's
+  `web/src/bindings` (committed). Screens: the first start, a new Topic, a Topic with its latest answer, graph, node
+  panel and Runs menu, and Settings, in Vietnamese or English. The graph is 3d-force-graph drawn as the approved draft: a type's
   Phosphor icon in an `--icon-*` colour with a black outline and a hard shadow, as `internal/nodetype` gives them,
   each type named in the interface's language (`web/src/graph/type-labels.ts`), the selection ringed, the rest
   dimmed. Claims are left out of the graph's data except around the selected Entity, or all of them when the "Ý kiến"
@@ -61,8 +62,11 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   `gemini-3.8-flash` over `net/http` with the person's key, the schema as `response_format` and `store: false`, each
   request bounded by five minutes, the answer joined from the `model_output` steps; a rate
   limit or an overload is retried after 2, 4 and 8 seconds, the daily quota is not; a key Google does not accept, 401,
-  403 or 400 with `API_KEY_INVALID`, is `ErrKeyRefused`). `Plan` and `Extract` fill the prompts in
-  `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 10 keywords of two to five words,
+  403 or 400 with `API_KEY_INVALID`, is `ErrKeyRefused`). `Answer` writes the answer to a question from threads: Claude
+  Code's process starts at once and gets the prompt when the threads are read, and its text comes piece by piece
+  (`--input-format stream-json --output-format stream-json --include-partial-messages`, no tools); Codex and the Gemini
+  API give it whole, as JSON. The prompt shows each thread's first post and at most 8 replies, the first and the last
+  4. `Plan`, `Extract` and `Answer` fill the prompts in `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 10 keywords of two to five words,
   in Vietnamese, as people title Voz threads, with synonyms and both orders of a comparison, most important first.
 - `internal/keyring`: the person's secrets in the operating system's keyring (Windows Credential Manager, the macOS
   Keychain, the Secret Service on Linux) through `zalando/go-keyring`, under the service `nichegraph`, each call
@@ -72,11 +76,15 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 - `internal/nodetype`: the Entity types, one per Figma "Graph node" variant (197), each with its Phosphor icon,
   `--icon-*` colour and shadow colour, in `types.json`. The extract prompt lists the keys and the model picks one;
   the window gets each node's look from it.
-- `internal/run`: drives a Run. When the Topic's last check is over 48 hours old, it reads page 1 of the Topic's threads
-  again and deletes those Voz answers 404 for, with what rests on them alone. While the model plans, it builds the title
-  index on its first use, or adds the newest threads of the sitemap's last parts once the index is a day old, one Run at
-  a time since every Topic shares the index; a Run with no index that cannot read the sitemap fails. It looks up each
-  keyword in the index as a phrase, then as all its words, leaving out the threads the Topic has, 20 threads a keyword
+- `internal/run`: drives a Run, the answer first and the graph after it. When the Topic's last check is over 48 hours
+  old, it reads page 1 of the Topic's threads again and deletes those Voz answers 404 for, with what rests on them
+  alone. While the model plans, it builds the title index on its first use, or adds the newest threads of the
+  sitemap's last parts once the index is a day old, one Run at a time since every Topic shares the index; a Run with no
+  index that cannot read the sitemap fails. It then looks up the question's own words in the index, any of them, and
+  answers from the best 4 threads, taking a thread the Topic holds from the store and reading the others; the answer is
+  stored with the threads it cites before the graph starts, an empty answer when no thread was found, without calling
+  the model, and a failed answer fails the Run. For the graph it looks up each keyword in the index as a phrase, then as
+  all its words, leaving out the threads the Topic has and those the answer read, which come first, 20 threads a keyword
   at most, and keeps them by their best rank and newest first among equals, 40 at most. It reads them 4 at a time,
   leaving out a thread that is gone or fails, and fails only when not one could be read; a thread that answers 404, when
   read or checked, also leaves the title index. It flags advertising by a phone number or words such as "inbox", "zalo";
@@ -91,7 +99,8 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
 | --- | --- |
 | `topics` | id, title, created time, when its Posts were last read again by id |
 | `settings` | the app's settings, one row per key (`runtime`, `language`) |
-| `runs` | id, Topic, question, Runtime (`claude-code`, `codex`, `gemini-api`), status (`running`, `succeeded`, `failed`), error of a failed Run, start and end times |
+| `runs` | id, Topic, question, Runtime (`claude-code`, `codex`, `gemini-api`), status (`running`, `succeeded`, `failed`), error of a failed Run, start and end times, the answer and when it was written |
+| `answer_sources` | the threads a Run's answer cites: its number in the answer, the Voz thread, title, link to the first post, when the first post was written |
 | `searches` | each search of a Run: where it ran (`voz-index`), keyword, threads found that the Topic did not have, those of them no earlier keyword of the Run found, error |
 | `authors` | user names, unique within their source (`voz`), shared by every Topic |
 | `posts` | a Topic's Posts: source id (`voz:<thread>:<post>`), parent, Author, text, link, date, advertising flag |

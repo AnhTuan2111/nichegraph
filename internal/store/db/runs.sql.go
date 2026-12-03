@@ -10,6 +10,32 @@ import (
 	"database/sql"
 )
 
+const addAnswerSource = `-- name: AddAnswerSource :exec
+INSERT INTO answer_sources (run_id, number, thread_id, title, link, posted_at)
+VALUES (?, ?, ?, ?, ?, ?)
+`
+
+type AddAnswerSourceParams struct {
+	RunID    int64
+	Number   int64
+	ThreadID int64
+	Title    string
+	Link     string
+	PostedAt int64
+}
+
+func (q *Queries) AddAnswerSource(ctx context.Context, arg AddAnswerSourceParams) error {
+	_, err := q.db.ExecContext(ctx, addAnswerSource,
+		arg.RunID,
+		arg.Number,
+		arg.ThreadID,
+		arg.Title,
+		arg.Link,
+		arg.PostedAt,
+	)
+	return err
+}
+
 const deleteRun = `-- name: DeleteRun :execrows
 DELETE FROM runs
 WHERE runs.id = ? AND runs.status <> 'running'
@@ -71,7 +97,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, topic_id, question, runtime, status, error, started_at, finished_at FROM runs
+SELECT id, topic_id, question, runtime, status, error, started_at, finished_at, answer, answered_at FROM runs
 WHERE id = ?
 `
 
@@ -87,12 +113,51 @@ func (q *Queries) GetRun(ctx context.Context, id int64) (Run, error) {
 		&i.Error,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.Answer,
+		&i.AnsweredAt,
 	)
 	return i, err
 }
 
+const listAnswerSources = `-- name: ListAnswerSources :many
+SELECT run_id, number, thread_id, title, link, posted_at FROM answer_sources
+WHERE run_id = ?
+ORDER BY number
+`
+
+// The threads a Run's answer cites, in the order of their numbers.
+func (q *Queries) ListAnswerSources(ctx context.Context, runID int64) ([]AnswerSource, error) {
+	rows, err := q.db.QueryContext(ctx, listAnswerSources, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnswerSource{}
+	for rows.Next() {
+		var i AnswerSource
+		if err := rows.Scan(
+			&i.RunID,
+			&i.Number,
+			&i.ThreadID,
+			&i.Title,
+			&i.Link,
+			&i.PostedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRuns = `-- name: ListRuns :many
-SELECT id, topic_id, question, runtime, status, error, started_at, finished_at FROM runs
+SELECT id, topic_id, question, runtime, status, error, started_at, finished_at, answer, answered_at FROM runs
 WHERE topic_id = ?
 ORDER BY started_at DESC, id DESC
 `
@@ -116,6 +181,8 @@ func (q *Queries) ListRuns(ctx context.Context, topicID int64) ([]Run, error) {
 			&i.Error,
 			&i.StartedAt,
 			&i.FinishedAt,
+			&i.Answer,
+			&i.AnsweredAt,
 		); err != nil {
 			return nil, err
 		}
@@ -130,10 +197,28 @@ func (q *Queries) ListRuns(ctx context.Context, topicID int64) ([]Run, error) {
 	return items, nil
 }
 
+const setRunAnswer = `-- name: SetRunAnswer :exec
+UPDATE runs
+SET answer = ?, answered_at = ?
+WHERE id = ?
+`
+
+type SetRunAnswerParams struct {
+	Answer     sql.NullString
+	AnsweredAt sql.NullInt64
+	ID         int64
+}
+
+// Records the answer a Run wrote, before the Run goes on to the graph (issue #52).
+func (q *Queries) SetRunAnswer(ctx context.Context, arg SetRunAnswerParams) error {
+	_, err := q.db.ExecContext(ctx, setRunAnswer, arg.Answer, arg.AnsweredAt, arg.ID)
+	return err
+}
+
 const startRun = `-- name: StartRun :one
 INSERT INTO runs (topic_id, question, runtime, status, started_at)
 VALUES (?, ?, ?, 'running', ?)
-RETURNING id, topic_id, question, runtime, status, error, started_at, finished_at
+RETURNING id, topic_id, question, runtime, status, error, started_at, finished_at, answer, answered_at
 `
 
 type StartRunParams struct {
@@ -160,6 +245,8 @@ func (q *Queries) StartRun(ctx context.Context, arg StartRunParams) (Run, error)
 		&i.Error,
 		&i.StartedAt,
 		&i.FinishedAt,
+		&i.Answer,
+		&i.AnsweredAt,
 	)
 	return i, err
 }

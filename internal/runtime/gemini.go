@@ -117,6 +117,11 @@ func keyRefused(status int, reason string) bool {
 		(status == http.StatusBadRequest && reason == "API_KEY_INVALID")
 }
 
+// Answer implements Runtime: the Gemini API answers in one piece here, as #48 says of every Runtime but Claude Code.
+func (g Gemini) Answer(ctx context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	return answerWhole(ctx, g, prompt, onText)
+}
+
 // Run implements Runtime.
 func (g Gemini) Run(ctx context.Context, prompt string, schema []byte) ([]byte, error) {
 	body, err := json.Marshal(geminiRequest{

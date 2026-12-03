@@ -107,3 +107,11 @@ WHERE topic_id = ? AND NOT EXISTS (SELECT 1 FROM entity_posts ep WHERE ep.entity
 -- name: DeleteUnusedAuthors :exec
 DELETE FROM authors
 WHERE NOT EXISTS (SELECT 1 FROM posts p WHERE p.author_id = authors.id);
+
+-- name: ListThreadPosts :many
+-- A Voz thread's Posts as the Topic holds them, in the order they were written; the answer uses a thread the Topic
+-- already holds instead of reading it again (issue #52).
+SELECT source_id, text, link, posted_at
+FROM posts
+WHERE topic_id = sqlc.arg(topic_id) AND substr(source_id, 1, length(sqlc.arg(prefix))) = sqlc.arg(prefix)
+ORDER BY posted_at, id;

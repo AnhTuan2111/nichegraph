@@ -134,29 +134,57 @@ func (w *work) publish(e Event) {
 	w.Events.Publish(e)
 }
 
-// do runs the steps. The title index is read while the model plans, since neither needs the other and the first
-// build of the index takes about 20 seconds (docs/research/2026-12-02-reading-voz.md); time comes first (owner,
-// 2026-12-02).
+// do runs the steps. The answer comes first and the graph after it (issue #52, design in #48): the title index is
+// read, the answer written from the best threads for the question, and meanwhile the model plans the graph's search,
+// since the answer does not need the plan; the first build of the index takes about 20 seconds
+// (docs/research/2026-12-02-reading-voz.md). Time comes first (owner, 2026-12-02).
+//
+// The index and the plan run beside the answer under a context of their own: when the Run ends early, as when the
+// answer fails, they are canceled and waited for, so a failed Run holds no index lock and calls no model (CodeRabbit
+// on #55).
 func (w *work) do(ctx context.Context) error {
 	w.check(ctx)
 
+	var side sync.WaitGroup
+	defer side.Wait()
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	indexed := make(chan error, 1)
 
-	go func() { indexed <- w.index(ctx) }()
+	side.Go(func() { indexed <- w.index(ctx) })
+
+	type planned struct {
+		plan runtime.PlanResult
+		err  error
+	}
+
+	plans := make(chan planned, 1)
 
 	w.publish(Event{Step: StepPlan})
 
-	plan, planErr := runtime.Plan(ctx, w.Runtime, w.question)
-	if err := errors.Join(planErr, <-indexed); err != nil {
-		return err
-	}
+	side.Go(func() {
+		plan, err := runtime.Plan(ctx, w.Runtime, w.question)
+		plans <- planned{plan, err}
+	})
 
-	found, err := w.search(ctx, plan)
+	answered, missed, err := w.answer(ctx, indexed)
 	if err != nil {
 		return err
 	}
 
-	threads, err := w.read(ctx, found)
+	p := <-plans
+	if p.err != nil {
+		return p.err
+	}
+
+	found, err := w.search(ctx, p.plan, answered, missed)
+	if err != nil {
+		return err
+	}
+
+	threads, err := w.read(ctx, found, answered)
 	if err != nil {
 		return err
 	}
@@ -392,14 +420,25 @@ func (w *work) index(ctx context.Context) error {
 }
 
 // search looks up every keyword of the plan in the title index and returns the threads the Topic does not have, best
-// first: a thread ranks where its best keyword placed it, newer threads first among equals; at most maxThreads. The
-// threads the Topic has are left out before each keyword's perKeyword applies, so a keyword whose best threads were
-// read by an earlier Run brings the next ones (CodeRabbit on #50).
-func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, error) {
+// first: the threads the answer read come first (issue #52), then a thread ranks where its best keyword placed it,
+// newer threads first among equals; at most maxThreads, less the threads the answer asked Voz for in vain, so a Run
+// asks for at most maxThreads threads in all (CodeRabbit on #55). The threads the Topic has, and those the answer
+// tried, are left out before each keyword's perKeyword applies, so a keyword whose best threads were read by an
+// earlier Run brings the next ones (CodeRabbit on #50).
+func (w *work) search(ctx context.Context, plan runtime.PlanResult, answered []voz.Thread, missed []int64) (
+	[]int64, error,
+) {
 	known, err := w.knownThreads(ctx)
 	if err != nil {
 		return nil, err
 	}
+
+	first := make([]int64, 0, len(answered))
+	for _, t := range answered {
+		first = append(first, t.ID)
+	}
+
+	known = append(append(known, first...), missed...)
 
 	rank := map[int64]int{}
 
@@ -443,14 +482,22 @@ func (w *work) search(ctx context.Context, plan runtime.PlanResult) ([]int64, er
 		return cmp.Or(cmp.Compare(rank[a], rank[b]), cmp.Compare(b, a))
 	})
 
-	return ids[:min(len(ids), maxThreads)], nil
+	ids = append(first, ids...)
+
+	return ids[:min(len(ids), maxThreads-len(missed))], nil
 }
 
-// read reads the threads, readers at a time, and returns them in the order given. A thread that fails or is gone is
-// reported and left out, and the Run fails only when not one thread could be read and Voz failed on at least one, as
-// a Run failed only when every search failed before (issue #5). A gone thread leaves the title index, so later Runs
-// reach the threads ranked after it instead of reading it again (CodeRabbit on #50).
-func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
+// read reads the threads, readers at a time, and returns them in the order given; a thread the answer read is taken
+// as it was read (issue #52). A thread that fails or is gone is reported and left out, and the Run fails only when not
+// one thread could be read and Voz failed on at least one, as a Run failed only when every search failed before
+// (issue #5). A gone thread leaves the title index, so later Runs reach the threads ranked after it instead of reading
+// it again (CodeRabbit on #50).
+func (w *work) read(ctx context.Context, ids []int64, answered []voz.Thread) ([]thread, error) {
+	cached := map[int64]voz.Thread{}
+	for _, t := range answered {
+		cached[t.ID] = t
+	}
+
 	var (
 		mu     sync.Mutex
 		wg     sync.WaitGroup
@@ -468,7 +515,12 @@ func (w *work) read(ctx context.Context, ids []int64) ([]thread, error) {
 			defer wg.Done()
 
 			for i := range jobs {
-				t, err := w.Source.Thread(ctx, ids[i])
+				t, ok := cached[ids[i]]
+
+				var err error
+				if !ok {
+					t, err = w.Source.Thread(ctx, ids[i])
+				}
 
 				mu.Lock()
 				done++

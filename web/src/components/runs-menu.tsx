@@ -1,20 +1,25 @@
 import { CaretDown } from "@phosphor-icons/react"
 import { useEffect, useRef, useState } from "react"
 
-import type { Run, RunEvent } from "@/data/api"
+import type { AnswerSource, Run, RunEvent } from "@/data/api"
 import { dayMonth, useStrings } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-type StepID = "plan" | "search" | "flag" | "extract" | "merge"
+type StepID = "search" | "answer" | "read" | "flag" | "extract" | "merge"
 type StepStatus = "done" | "current" | "pending" | "error"
 
-const order: StepID[] = ["plan", "search", "flag", "extract", "merge"]
+// The steps of Figma "Run item" on screen 04c (issue #52): the answer first, then the graph.
+const order: StepID[] = ["search", "answer", "read", "flag", "extract", "merge"]
 
-// Where a Run is, from its last event (internal/run, Event): which of the five steps of #1 it is on, and the figures.
-// "Tìm thread" covers Voz's steps (issue #49): reading the thread list, searching it, reading the threads found.
+// Where a Run is, from its last event (internal/run, Event): which step it is on, the figures, and the answer as it is
+// written. "Tìm thread" covers reading Voz's thread list and finding the answer's threads (issues #49, #52); "Chọn bài
+// trả lời câu hỏi" the graph's own search and the threads it reads.
 export type Progress = {
   step: StepID | "done"
   failed: boolean
+  answer: string
+  sources: AnswerSource[]
+  answered: boolean
   message: string
   posts: number
   index: [number, number]
@@ -26,8 +31,11 @@ export type Progress = {
 
 export function emptyProgress(): Progress {
   return {
-    step: "plan",
+    step: "search",
     failed: false,
+    answer: "",
+    sources: [],
+    answered: false,
     message: "",
     posts: 0,
     index: [0, 0],
@@ -43,19 +51,34 @@ export function advance(p: Progress, e: RunEvent): Progress {
   switch (e.step) {
     case "check":
     case "plan":
-      next.step = "plan"
       break
     case "index":
       // The thread list is read while the model plans, so the step stays where it is.
       next.index = [e.done ?? 0, e.total ?? 0]
       break
+    case "answer":
+      next.step = "answer"
+      if (e.sources)
+        next.sources = e.sources.map((s) => ({
+          number: s.number,
+          threadId: s.thread_id,
+          title: s.title,
+          link: s.link,
+          postedAt: s.posted_at,
+        }))
+      if (e.text) next.answer = p.answer + e.text
+      break
+    case "answered":
+      next.step = "read"
+      next.answered = true
+      break
     case "search":
-      next.step = "search"
+      next.step = "read"
       next.searches = [e.done ?? 0, e.total ?? 0]
       next.posts = e.posts ?? next.posts
       break
     case "read":
-      next.step = "search"
+      next.step = "read"
       next.threads = [e.done ?? 0, e.total ?? 0]
       break
     case "extract":
@@ -126,11 +149,13 @@ function RunItem({ run, number, progress }: { run: Run; number: number; progress
     const [tDone, tTotal] = progress.threads
     const [bDone, bTotal] = progress.batches
     switch (step) {
-      case "plan":
-        return ""
       case "search":
-        if (tTotal) return t.threadsOf(tDone, tTotal)
         if (iTotal && iDone < iTotal) return t.stepMeta.index(iDone, iTotal)
+        return ""
+      case "answer":
+        return progress.sources.length ? t.threadCount(progress.sources.length) : ""
+      case "read":
+        if (tTotal) return t.threadsOf(tDone, tTotal)
         return sTotal ? `${sDone}/${sTotal}` : ""
       case "flag":
         return ""

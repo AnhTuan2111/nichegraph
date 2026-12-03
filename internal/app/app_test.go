@@ -55,6 +55,17 @@ type fakeRuntime struct {
 
 func (fakeRuntime) Name() string { return "claude-code" }
 
+// Answer answers in one piece once the prompt is ready.
+func (fakeRuntime) Answer(_ context.Context, prompt func() (string, error), onText func(string)) (string, error) {
+	if _, err := prompt(); err != nil {
+		return "", err
+	}
+
+	onText("Mây Homestay sạch [1].")
+
+	return "Mây Homestay sạch [1].", nil
+}
+
 func (f fakeRuntime) Run(ctx context.Context, _ string, schema []byte) ([]byte, error) {
 	if strings.Contains(string(schema), `"queries"`) {
 		if f.release != nil {
@@ -148,6 +159,14 @@ func TestStartTopicRunsAndShowsTheGraph(t *testing.T) {
 	assert.Equal(t, "succeeded", detail.Runs[0].Status)
 	assert.False(t, detail.Going)
 
+	// The answer comes with the latest Run, with the threads it cites (issue #52).
+	assert.True(t, detail.Runs[0].Answered)
+	assert.Equal(t, "Mây Homestay sạch [1].", detail.Runs[0].Answer)
+	require.Len(t, detail.Runs[0].Sources, 1)
+	assert.Equal(t, AnswerSource{
+		Number: 1, ThreadID: 1, Title: "Mây Homestay ở Tam Đảo", Link: "https://voz.vn/t/1/#post-1", PostedAt: 10000,
+	}, detail.Runs[0].Sources[0])
+
 	assert.Equal(t, int64(2), detail.Posts)
 	assert.Equal(t, int64(2), detail.Authors)
 
@@ -178,8 +197,10 @@ func TestStartTopicRunsAndShowsTheGraph(t *testing.T) {
 
 	searches, err := f.service.Searches(ctx, detail.Runs[0].ID)
 	require.NoError(t, err)
-	require.Len(t, searches, 1)
+	require.Len(t, searches, 2)
+	assert.Equal(t, "Homestay nào ở Tam Đảo sạch?", searches[0].Query, "the answer's search")
 	assert.Equal(t, int64(1), searches[0].New)
+	assert.Equal(t, int64(0), searches[1].New, "the thread the answer read is not found again")
 }
 
 func TestLongTitleIsShortened(t *testing.T) {

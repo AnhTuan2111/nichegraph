@@ -8,6 +8,15 @@ import (
 	"database/sql"
 )
 
+type AnswerSource struct {
+	RunID    int64
+	Number   int64
+	ThreadID int64
+	Title    string
+	Link     string
+	PostedAt int64
+}
+
 type Author struct {
 	ID     int64
 	Source string
@@ -82,6 +91,8 @@ type Run struct {
 	Error      sql.NullString
 	StartedAt  int64
 	FinishedAt sql.NullInt64
+	Answer     sql.NullString
+	AnsweredAt sql.NullInt64
 }
 
 type Search struct {

@@ -40,7 +40,8 @@ function Shell({ language, onLanguage }: { language: Language; onLanguage: (l: L
     () =>
       api.onRunEvent((e) => {
         setProgress((p) => new Map(p).set(e.run_id, advance(p.get(e.run_id) ?? emptyProgress(), e)))
-        setVersion((v) => v + 1)
+        // The answer's pieces come many a second and change nothing stored; the page reads them from the progress.
+        if (e.step !== "answer") setVersion((v) => v + 1)
         if (e.step === "done" || e.step === "failed") refreshTopics()
       }),
     [refreshTopics],

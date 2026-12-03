@@ -16,17 +16,21 @@ import type {
 } from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/models"
 
 export type { EntityDetail, GeminiKey, Graph, Search, Settings, Setup, Topic, TopicDetail }
-export type { Claim, Link, Node, Post, Run } from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/models"
+export type { AnswerSource, Claim, Link, Node, Post, Run } from "@/bindings/github.com/AnhTuan2111/nichegraph/internal/app/models"
 
 /** A Run's progress, as internal/run sends it (run.Event). */
 export type RunEvent = {
   topic_id: number
   run_id: number
-  step: "check" | "plan" | "index" | "search" | "read" | "extract" | "done" | "failed"
+  step: "check" | "plan" | "index" | "answer" | "answered" | "search" | "read" | "extract" | "done" | "failed"
   done?: number
   total?: number
   posts?: number
   message?: string
+  /** A piece of the answer as the model writes it (step "answer"). */
+  text?: string
+  /** The threads the answer cites, sent once before its text (step "answer"). */
+  sources?: { number: number; thread_id: number; title: string; link: string; posted_at: number }[]
 }
 
 export const listTopics = async (): Promise<Topic[]> => (await service.ListTopics()) ?? []
