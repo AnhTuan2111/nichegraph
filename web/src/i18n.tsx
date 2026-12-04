@@ -37,6 +37,9 @@ const vi = {
     index: (done: number, total: number) => `tải danh sách thread, ${done}/${total}`,
     batch: (done: number, total: number) => `lô ${done}/${total}`,
     errorAt: (n: number, total: number) => `lỗi ở lô ${n}/${total}`,
+    // Figma "Run item", screen B6: threads read of threads found, then the posts kept (issue #58).
+    picked: (done: number, total: number, kept: number) => `${done}/${total}, ${kept} bài trả lời`,
+    model: (done: number, total: number) => `tải model lọc bài ${done}/${total} MB`,
   },
   sourceBusy: "Voz không trả lời, thử lại sau ít phút.",
   close: "Đóng",
@@ -140,6 +143,8 @@ const en: Strings = {
     index: (done, total) => `downloading the thread list, ${done}/${total}`,
     batch: (done, total) => `batch ${done}/${total}`,
     errorAt: (n, total) => `failed at batch ${n}/${total}`,
+    picked: (done, total, kept) => `${done}/${total}, ${kept} ${kept === 1 ? "post answers" : "posts answer"}`,
+    model: (done, total) => `downloading the filter model ${done}/${total} MB`,
   },
   sourceBusy: "Voz did not answer; try again in a few minutes.",
   close: "Close",
