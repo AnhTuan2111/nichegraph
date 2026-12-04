@@ -86,6 +86,8 @@ func download(ctx context.Context, client *http.Client, f file, path string, pro
 	}
 
 	if err := os.Rename(part, path); err != nil {
+		_ = os.Remove(part)
+
 		return fmt.Errorf("keeping %s: %w", f.name, err)
 	}
 

@@ -207,8 +207,11 @@ func (l *Local) downloadServer(f file, progress func(int64)) error {
 	defer func() { _ = os.Remove(archive) }()
 
 	// The archive is unpacked beside the final folder and moved in whole, so a half-unpacked build is never run.
-	staging := final + ".unpack"
-	_ = os.RemoveAll(staging)
+	// A new folder of a random name, created for this unpack alone (CodeRabbit on #59).
+	staging, err := os.MkdirTemp(l.dir, serverDir+".*.unpack")
+	if err != nil {
+		return fmt.Errorf("unpacking llama.cpp: %w", err)
+	}
 
 	if err := unpack(archive, staging); err != nil {
 		_ = os.RemoveAll(staging)
