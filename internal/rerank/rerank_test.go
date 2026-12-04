@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -214,9 +215,13 @@ func TestDownloadStall(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
+	// A deadline of its own ends the test even if the watchdog does not (CodeRabbit on #59).
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
 	start := time.Now()
 	f := file{name: "m", url: srv.URL, size: 100}
-	err := download(t.Context(), srv.Client(), f, filepath.Join(t.TempDir(), "m"), nil)
+	err := download(ctx, srv.Client(), f, filepath.Join(t.TempDir(), "m"), nil)
 	require.Error(t, err)
 	assert.Less(t, time.Since(start), 5*time.Second)
 }
@@ -296,4 +301,27 @@ func TestUnzipRefusesEscapes(t *testing.T) {
 	err = unpack(archive, filepath.Join(dir, "into"))
 	require.ErrorContains(t, err, "leaves the folder")
 	assert.NoFileExists(t, filepath.Join(dir, "evil.txt"))
+}
+
+// A server slower than scoreTimeout is an error, which the Run takes as "keep every post" (TestPickWhenTheScorerFails
+// in internal/run).
+func TestScoreTimesOut(t *testing.T) {
+	saved := scoreTimeout
+	scoreTimeout = 100 * time.Millisecond
+
+	t.Cleanup(func() { scoreTimeout = saved })
+
+	// The body is read first, so the server notices when the client gives up.
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	l, _ := readyLocal(t, srv)
+
+	start := time.Now()
+	_, err := l.Score(t.Context(), "q", []string{"a"})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.Less(t, time.Since(start), 5*time.Second)
 }

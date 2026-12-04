@@ -29,12 +29,13 @@ const (
 	idle = 5 * time.Minute
 	// startTimeout bounds the server's start, loading the 636 MB model included.
 	startTimeout = 2 * time.Minute
-	// scoreTimeout bounds one request; a thread's posts are scored in one.
-	scoreTimeout = 5 * time.Minute
 	// contextSize and batchSize let one post pair of up to 2,048 tokens be scored, as measured.
 	contextSize = "8192"
 	batchSize   = "2048"
 )
+
+// scoreTimeout bounds one request; a thread's posts are scored in one.
+var scoreTimeout = 5 * time.Minute
 
 // ErrUnsupported says no llama.cpp build is pinned for this platform, so no post is scored.
 var ErrUnsupported = errors.New("no local model for this platform")
