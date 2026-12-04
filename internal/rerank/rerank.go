@@ -7,6 +7,8 @@ package rerank
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,17 +62,19 @@ type Local struct {
 	client *http.Client
 	ctx    context.Context //nolint:containedctx // The app's lifetime: downloads and the server end with it.
 
-	// start runs llama-server for as long as life lasts and returns its address once it answers within ctx; tests
-	// replace it.
-	start func(ctx, life context.Context, server, model string) (base string, stop func(), err error)
+	// start runs llama-server for as long as life lasts and returns it once it answers within ctx; tests replace it.
+	start func(ctx, life context.Context, server, model string) (*child, error)
 
 	mu       sync.Mutex
 	fetching bool
 	fetchErr error
 	done     int64
-	base     string
-	stop     func()
+	server   *child
 	timer    *time.Timer
+	// gen counts the servers started and the idle timers set, so a stale timer or a request that failed on an earlier
+	// server never stops the current one (CodeRabbit on #59).
+	gen      int
+	timerGen int
 }
 
 // New keeps the downloads in dir; ctx is the app's lifetime.
@@ -119,12 +123,27 @@ func (l *Local) Score(ctx context.Context, query string, texts []string) ([]floa
 		return nil, l.fetch()
 	}
 
-	base, err := l.running(ctx)
+	server, gen, err := l.running(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	return l.rerank(ctx, base, query, texts)
+	// The address is trusted only while the process that answered on it lives: once it ends, another program may
+	// listen there (CodeRabbit on #59).
+	select {
+	case <-server.exited:
+		l.closeGen(gen)
+
+		return nil, errors.New("llama-server stopped")
+	default:
+	}
+
+	scores, err := l.rerank(ctx, server.base, query, texts)
+	if err != nil {
+		l.closeGen(gen) // a server that does not answer is started again next time
+	}
+
+	return scores, err
 }
 
 // fetch starts the download once and reports how far it is.
@@ -218,32 +237,52 @@ func (l *Local) downloadModel(progress func(int64)) error {
 	return download(l.ctx, l.client, model, path, progress)
 }
 
-// running starts the server if it is not up and pushes back its idle stop.
-func (l *Local) running(ctx context.Context) (string, error) {
+// running starts the server if it is not up and pushes back its idle stop; it returns the server and its generation.
+func (l *Local) running(ctx context.Context) (*child, int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if l.base == "" {
+	if l.server == nil {
 		server, modelPath, _ := l.paths()
 
 		startCtx, cancel := context.WithTimeout(ctx, startTimeout)
 		defer cancel()
 
-		base, stop, err := l.start(startCtx, l.ctx, server, modelPath)
+		started, err := l.start(startCtx, l.ctx, server, modelPath)
 		if err != nil {
-			return "", err
+			return nil, 0, err
 		}
 
-		l.base, l.stop = base, stop
+		l.gen++
+		l.server = started
 	}
 
 	if l.timer != nil {
 		l.timer.Stop()
 	}
 
-	l.timer = time.AfterFunc(idle, l.Close)
+	l.timerGen++
+	set := l.timerGen
+	l.timer = time.AfterFunc(idle, func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
 
-	return l.base, nil
+		if set == l.timerGen {
+			l.closeLocked()
+		}
+	})
+
+	return l.server, l.gen, nil
+}
+
+// closeGen stops the server if it is still the one of generation gen.
+func (l *Local) closeGen(gen int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if gen == l.gen {
+		l.closeLocked()
+	}
 }
 
 // Close stops the server; the next Score starts it again.
@@ -251,16 +290,20 @@ func (l *Local) Close() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
+	l.closeLocked()
+}
+
+func (l *Local) closeLocked() {
 	if l.timer != nil {
 		l.timer.Stop()
 		l.timer = nil
 	}
 
-	if l.stop != nil {
-		l.stop()
+	if l.server != nil {
+		l.server.stop()
 	}
 
-	l.base, l.stop = "", nil
+	l.server = nil
 }
 
 // rerank asks the server for the scores: llama-server's /v1/rerank takes the query and the documents and returns a
@@ -283,8 +326,6 @@ func (l *Local) rerank(ctx context.Context, base, query string, texts []string) 
 
 	resp, err := l.client.Do(req)
 	if err != nil {
-		l.Close() // a server that does not answer is started again next time
-
 		return nil, fmt.Errorf("asking the local model: %w", err)
 	}
 
@@ -325,30 +366,45 @@ func (l *Local) rerank(ctx context.Context, base, query string, texts []string) 
 	return scores, nil
 }
 
-// startServer runs llama-server on a free port of 127.0.0.1, with no console window, until life ends, and waits for
-// its /health.
-func startServer(ctx, life context.Context, server, modelPath string) (string, func(), error) {
+// child is a llama-server the app started: its address, how to stop it, and a channel closed when it has ended.
+type child struct {
+	base   string
+	stop   func()
+	exited <-chan struct{}
+}
+
+// startServer runs llama-server on a free port of 127.0.0.1, with no console window, until life ends, and waits until
+// it answers. The server is named with a random alias, and only an answer that lists that alias counts: a port freed
+// for it may be taken by another program before it binds (CodeRabbit on #59).
+func startServer(ctx, life context.Context, server, modelPath string) (*child, error) {
 	port, err := freePort(ctx)
 	if err != nil {
-		return "", nil, err
+		return nil, err
 	}
 
+	secret := make([]byte, 16)
+	if _, err := rand.Read(secret); err != nil {
+		return nil, fmt.Errorf("naming llama-server: %w", err)
+	}
+
+	alias := hex.EncodeToString(secret)
+
 	cmd := exec.CommandContext(life, server, //nolint:gosec // The app's own download, checked by its SHA-256.
-		"-m", modelPath, "--reranking", "--host", "127.0.0.1", "--port", strconv.Itoa(port),
+		"-m", modelPath, "--reranking", "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--alias", alias,
 		"-c", contextSize, "-b", batchSize, "-ub", batchSize, "--no-webui")
 	agents.HideConsole(cmd)
 	beforeStart(cmd)
 	cmd.Dir = filepath.Dir(server)
 
 	if err := cmd.Start(); err != nil {
-		return "", nil, fmt.Errorf("starting llama-server: %w", err)
+		return nil, fmt.Errorf("starting llama-server: %w", err)
 	}
 
 	if err := bindToApp(cmd); err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 
-		return "", nil, err
+		return nil, err
 	}
 
 	exited := make(chan struct{})
@@ -364,30 +420,25 @@ func startServer(ctx, life context.Context, server, modelPath string) (string, f
 	}
 
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
-	if err := waitHealthy(ctx, base, exited); err != nil {
+	if err := waitReady(ctx, base, alias, exited); err != nil {
 		stop()
 
-		return "", nil, err
+		return nil, err
 	}
 
-	return base, stop, nil
+	return &child{base: base, stop: stop, exited: exited}, nil
 }
 
-// waitHealthy polls /health until the server answers 200, it exits, or ctx ends.
-func waitHealthy(ctx context.Context, base string, exited <-chan struct{}) error {
+// waitReady polls /v1/models until the server lists the alias it was started with, it exits, or ctx ends.
+func waitReady(ctx context.Context, base, alias string, exited <-chan struct{}) error {
 	tick := time.NewTicker(200 * time.Millisecond)
 	defer tick.Stop()
 
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
-		if err != nil {
-			return fmt.Errorf("checking llama-server: %w", err)
-		}
-
-		if resp, err := http.DefaultClient.Do(req); err == nil {
-			_ = resp.Body.Close()
-
-			if resp.StatusCode == http.StatusOK {
+		if listsAlias(ctx, base, alias) {
+			select {
+			case <-exited: // the answer came from another program on the port
+			default:
 				return nil
 			}
 		}
@@ -400,6 +451,39 @@ func waitHealthy(ctx context.Context, base string, exited <-chan struct{}) error
 		case <-tick.C:
 		}
 	}
+}
+
+// listsAlias says whether the server on base lists the model alias given.
+func listsAlias(ctx context.Context, base, alias string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/models", nil)
+	if err != nil {
+		return false
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var models struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&models) != nil {
+		return false
+	}
+
+	for _, m := range models.Data {
+		if m.ID == alias {
+			return true
+		}
+	}
+
+	return false
 }
 
 // freePort asks the system for a port no one listens on.

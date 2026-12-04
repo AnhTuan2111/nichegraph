@@ -11,7 +11,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -81,10 +83,10 @@ func readyLocal(t *testing.T, srv *httptest.Server) (*Local, *int) {
 	}
 
 	starts := 0
-	l.start = func(context.Context, context.Context, string, string) (string, func(), error) {
+	l.start = func(context.Context, context.Context, string, string) (*child, error) {
 		starts++
 
-		return srv.URL, func() {}, nil
+		return &child{base: srv.URL, stop: func() {}, exited: make(chan struct{})}, nil
 	}
 
 	return l, &starts
@@ -125,10 +127,10 @@ func TestScoreServerDoesNotStart(t *testing.T) {
 
 	l, _ := readyLocal(t, fakeServer(t, http.StatusOK, false))
 	tries := 0
-	l.start = func(context.Context, context.Context, string, string) (string, func(), error) {
+	l.start = func(context.Context, context.Context, string, string) (*child, error) {
 		tries++
 
-		return "", nil, errors.New("llama-server stopped as it started")
+		return nil, errors.New("llama-server stopped as it started")
 	}
 
 	for range 2 {
@@ -139,24 +141,114 @@ func TestScoreServerDoesNotStart(t *testing.T) {
 	assert.Equal(t, 2, tries)
 }
 
-// Before the files are there, Score starts the download and says how far it is.
+// Before the files are there, Score starts the download and says how far it is; a failed download is reported on the
+// next Score, which tries again. The download goes to a test server: the pinned URLs are swapped for its own, so the
+// test runs alone (no t.Parallel).
 func TestScoreWhileDownloading(t *testing.T) {
-	t.Parallel()
-
-	if _, ok := platformServer(); !ok {
+	f, ok := platformServer()
+	if !ok {
 		t.Skip("no llama.cpp build is pinned for this platform")
 	}
 
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-block }))
-	t.Cleanup(func() { close(block); srv.Close() })
+
+	key := goruntime.GOOS + "/" + goruntime.GOARCH
+	savedModel := model
+	swapped := f
+	swapped.url = srv.URL + "/server"
+	servers[key], model.url = swapped, srv.URL+"/model"
+
+	t.Cleanup(func() {
+		servers[key], model = f, savedModel
+
+		srv.Close()
+	})
 
 	l := New(t.Context(), t.TempDir(), srv.Client())
 	_, err := l.Score(t.Context(), "q", []string{"a"})
 
 	var notReady *NotReadyError
 	require.ErrorAs(t, err, &notReady)
-	assert.Positive(t, notReady.Total)
+	require.NoError(t, notReady.Err)
+	assert.Equal(t, f.size+savedModel.size, notReady.Total)
+
+	close(block) // the test server answers with nothing, so the server's checksum fails
+
+	require.Eventually(t, func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+
+		return !l.fetching
+	}, 10*time.Second, 10*time.Millisecond)
+
+	_, err = l.Score(t.Context(), "q", []string{"a"})
+	require.ErrorAs(t, err, &notReady)
+	require.ErrorIs(t, notReady.Err, ErrChecksum, "the failure is reported once, and a new download starts")
+
+	require.Eventually(t, func() bool {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+
+		return !l.fetching
+	}, 10*time.Second, 10*time.Millisecond)
+}
+
+// A download that stops sending is given up after stall, not left to hang.
+func TestDownloadStall(t *testing.T) {
+	saved := stall
+	stall = 100 * time.Millisecond
+
+	t.Cleanup(func() { stall = saved })
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("x"))
+
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+
+		<-r.Context().Done()
+	}))
+	t.Cleanup(srv.Close)
+
+	start := time.Now()
+	f := file{name: "m", url: srv.URL, size: 100}
+	err := download(t.Context(), srv.Client(), f, filepath.Join(t.TempDir(), "m"), nil)
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), 5*time.Second)
+}
+
+// A server that has ended is not asked: the next Score starts another.
+func TestScoreRestartsAnEndedServer(t *testing.T) {
+	t.Parallel()
+
+	srv := fakeServer(t, http.StatusOK, false)
+	l, starts := readyLocal(t, srv)
+	ended := make(chan struct{})
+	close(ended)
+
+	first := true
+	l.start = func(context.Context, context.Context, string, string) (*child, error) {
+		*starts++
+		if first {
+			first = false
+
+			return &child{base: srv.URL, stop: func() {}, exited: ended}, nil
+		}
+
+		return &child{base: srv.URL, stop: func() {}, exited: make(chan struct{})}, nil
+	}
+
+	_, err := l.Score(t.Context(), "q", []string{"a"})
+	require.ErrorContains(t, err, "llama-server stopped")
+
+	scores, err := l.Score(t.Context(), "q", []string{"a"})
+	require.NoError(t, err)
+	assert.Equal(t, []float64{1}, scores)
+	assert.Equal(t, 2, *starts)
 }
 
 // A download whose SHA-256 is not the pinned one is refused and removed; one that matches is kept.

@@ -14,18 +14,22 @@ import (
 	"github.com/AnhTuan2111/nichegraph/internal/runtime"
 )
 
-// fakeScorer scores a text 0 when it holds "ThinkPad" and -10 otherwise, or fails with err.
+// fakeScorer scores a text 0 when it holds "ThinkPad" and -10 otherwise, or fails with err from call failFrom on
+// (from the first when failFrom is 0).
 type fakeScorer struct {
-	mu    sync.Mutex
-	err   error
-	texts []string
+	mu       sync.Mutex
+	err      error
+	failFrom int
+	calls    int
+	texts    []string
 }
 
 func (f *fakeScorer) Score(_ context.Context, _ string, texts []string) ([]float64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	if f.err != nil {
+	f.calls++
+	if f.err != nil && f.calls > f.failFrom {
 		return nil, f.err
 	}
 
@@ -168,4 +172,17 @@ func TestPickWhenTheScorerFails(t *testing.T) {
 
 	require.Len(t, messages, 1)
 	assert.Contains(t, messages[0], "keeping every post")
+}
+
+// A scorer that fails after scoring a first thread keeps every post of every thread, not a mix of filtered and
+// unfiltered threads (CodeRabbit on #59).
+func TestPickFailingHalfwayKeepsAll(t *testing.T) {
+	t.Parallel()
+
+	f, sent := pickFixture(t)
+	f.runner.Scorer = &fakeScorer{err: errors.New("asking the local model: 500"), failFrom: 1}
+
+	_, err := f.runner.Run(t.Context(), f.topicID, "Laptop sinh viên nào tốt?")
+	require.NoError(t, err)
+	assert.Len(t, *sent, 6)
 }

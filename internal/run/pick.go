@@ -33,7 +33,8 @@ var markup = regexp.MustCompile(`<[^>]+>`)
 
 // pick keeps, in each thread, the replies that score at least keepScore, with the thread's first post so the model
 // knows what they reply to; a thread whose first post and replies all score lower is left out. With no Scorer, or one
-// that is not ready or fails, every post is kept and the event says why.
+// that is not ready or fails on any thread, every post of every thread is kept and the event says why: the Run never
+// extracts a mix of filtered and unfiltered threads (CodeRabbit on #59).
 func (w *work) pick(ctx context.Context, threads []thread) []thread {
 	total := 0
 	for _, t := range threads {
@@ -48,7 +49,7 @@ func (w *work) pick(ctx context.Context, threads []thread) []thread {
 
 	done, kept := 0, 0
 
-	for i, t := range threads {
+	for _, t := range threads {
 		texts := []string{scoreText(t.post.Text)}
 		for _, c := range t.comments {
 			texts = append(texts, scoreText(c.Text))
@@ -58,7 +59,7 @@ func (w *work) pick(ctx context.Context, threads []thread) []thread {
 		if err != nil {
 			w.notPicked(err, total)
 
-			return append(out, threads[i:]...)
+			return threads
 		}
 
 		picked := thread{post: t.post}

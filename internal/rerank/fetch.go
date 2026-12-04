@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // ErrChecksum refuses a download whose SHA-256 is not the one pinned in files.go; the file is removed.
@@ -22,9 +23,28 @@ var ErrChecksum = errors.New("the download's checksum does not match")
 // maxEntry caps one file taken out of an archive; llama.cpp's largest is about 10 MB.
 const maxEntry = 256 << 20
 
+// stall is how long a download may go without a byte before it is given up, so a server that stops sending does not
+// hold the download until the app quits; a slow one that keeps sending goes on (CodeRabbit on #59).
+var stall = time.Minute
+
 // download fetches f into path: it writes path.part, checks the size and SHA-256 as it goes, and renames the file
 // only when both match. progress gets the bytes read so far.
 func download(ctx context.Context, client *http.Client, f file, path string, progress func(int64)) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	watchdog := time.AfterFunc(stall, cancel)
+	defer watchdog.Stop()
+
+	got := progress
+	progress = func(n int64) {
+		watchdog.Reset(stall)
+
+		if got != nil {
+			got(n)
+		}
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.url, nil)
 	if err != nil {
 		return fmt.Errorf("requesting %s: %w", f.name, err)
