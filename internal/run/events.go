@@ -10,7 +10,8 @@ type Step string
 
 // The steps of a Run. StepIndex reads Voz's thread list while StepPlan runs; StepAnswer gives the threads the answer
 // reads, then the answer as it is written, and StepAnswered says it is stored (issue #52); StepSearch looks up each
-// keyword of the plan in the thread list; StepRead reads the threads found.
+// keyword of the plan in the thread list; StepRead reads the threads found; StepPick keeps the posts that help answer
+// the question, and StepModel reports, in megabytes, the download of the model that scores them (issue #58).
 const (
 	StepCheck    Step = "check"
 	StepPlan     Step = "plan"
@@ -19,6 +20,8 @@ const (
 	StepAnswered Step = "answered"
 	StepSearch   Step = "search"
 	StepRead     Step = "read"
+	StepPick     Step = "pick"
+	StepModel    Step = "model"
 	StepExtract  Step = "extract"
 	StepDone     Step = "done"
 	StepFailed   Step = "failed"

@@ -67,7 +67,14 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   (`--input-format stream-json --output-format stream-json --include-partial-messages`, no tools); Codex and the Gemini
   API give it whole, as JSON. The prompt shows each thread's first post and at most 8 replies, the first and the last
   4. `Plan`, `Extract` and `Answer` fill the prompts in `internal/runtime/prompts`, compiled into the binary. The plan asks for at most 10 keywords of two to five words,
-  in Vietnamese, as people title Voz threads, with synonyms and both orders of a comparison, most important first.
+  in Vietnamese, as people title Voz threads, with synonyms and both orders of a comparison, most important first. The
+  extraction keeps only the entities and claims that help answer the Topic's question and writes them in its language.
+- `internal/rerank`: scores texts against a question with a model running on the person's machine: llama.cpp's
+  `llama-server` (b12887, CPU build, MIT) with `bge-reranker-v2-m3` in Q8_0 GGUF (Apache 2.0). Both are downloaded on
+  first use into `nichegraph/models` in the user's cache folder, from URLs pinned with their size and SHA-256, and a
+  file that does not match is removed; the archive is unpacked beside its final folder and moved in whole. The server
+  runs as a child process on a free port of `127.0.0.1`, with no console window, from the first score until five
+  minutes without one or the app's end. Builds are pinned for Windows and Linux on x86-64; elsewhere nothing is scored.
 - `internal/keyring`: the person's secrets in the operating system's keyring (Windows Credential Manager, the macOS
   Keychain, the Secret Service on Linux) through `zalando/go-keyring`, under the service `nichegraph`, each call
   bounded by 60 seconds. It holds the Gemini API key (`gemini-api`); no secret goes into the SQLite file. The app
@@ -87,7 +94,9 @@ One Go module, `github.com/AnhTuan2111/nichegraph`, built with Go 1.27.
   all its words, leaving out the threads the Topic has and those the answer read, which come first, 20 threads a keyword
   at most, and keeps them by their best rank and newest first among equals, 40 at most. It reads them 4 at a time,
   leaving out a thread that is gone or fails, and fails only when not one could be read; a thread that answers 404, when
-  read or checked, also leaves the title index. It flags advertising by a phone number or words such as "inbox", "zalo";
+  read or checked, also leaves the title index. It then keeps, in each thread, the replies `internal/rerank` scores
+  at -8.32 or more against the question, with the thread's first post, and leaves out a thread with nothing kept;
+  while the model downloads, or when it fails, every post goes on and the Run says why. It flags advertising by a phone number or words such as "inbox", "zalo";
   sends threads to the model in batches of about 2,400 tokens (characters divided by 3); and stores each batch's Posts
   with the graph taken from them in one transaction, merging an Entity of the same normalised name and type, storing a
   type that is not in `internal/nodetype` as "other", and dropping any item that names a Post outside its batch or an

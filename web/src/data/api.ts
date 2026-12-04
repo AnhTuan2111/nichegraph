@@ -22,7 +22,19 @@ export type { AnswerSource, Claim, Link, Node, Post, Run } from "@/bindings/gith
 export type RunEvent = {
   topic_id: number
   run_id: number
-  step: "check" | "plan" | "index" | "answer" | "answered" | "search" | "read" | "extract" | "done" | "failed"
+  step:
+    | "check"
+    | "plan"
+    | "index"
+    | "answer"
+    | "answered"
+    | "search"
+    | "read"
+    | "pick"
+    | "model"
+    | "extract"
+    | "done"
+    | "failed"
   done?: number
   total?: number
   posts?: number

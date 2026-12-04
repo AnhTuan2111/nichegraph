@@ -25,6 +25,9 @@ export type Progress = {
   index: [number, number]
   searches: [number, number]
   threads: [number, number]
+  // Posts scored of posts read and posts kept, and the download of the model that scores them, in MB (issue #58).
+  picked: [number, number, number]
+  model: [number, number]
   batches: [number, number]
   sourceBusy: boolean
 }
@@ -41,6 +44,8 @@ export function emptyProgress(): Progress {
     index: [0, 0],
     searches: [0, 0],
     threads: [0, 0],
+    picked: [0, 0, 0],
+    model: [0, 0],
     batches: [0, 0],
     sourceBusy: false,
   }
@@ -80,6 +85,13 @@ export function advance(p: Progress, e: RunEvent): Progress {
     case "read":
       next.step = "read"
       next.threads = [e.done ?? 0, e.total ?? 0]
+      break
+    case "pick":
+      next.step = "read"
+      next.picked = [e.done ?? 0, e.total ?? 0, e.posts ?? 0]
+      break
+    case "model":
+      next.model = [e.done ?? 0, e.total ?? 0]
       break
     case "extract":
       next.step = "extract"
@@ -154,9 +166,14 @@ function RunItem({ run, number, progress }: { run: Run; number: number; progress
         return ""
       case "answer":
         return progress.sources.length ? t.threadCount(progress.sources.length) : ""
-      case "read":
+      case "read": {
+        const [mDone, mTotal] = progress.model
+        const [, pTotal, kept] = progress.picked
+        if (mTotal && !pTotal) return t.stepMeta.model(mDone, mTotal)
+        if (tTotal && pTotal) return t.stepMeta.picked(tDone, tTotal, kept)
         if (tTotal) return t.threadsOf(tDone, tTotal)
         return sTotal ? `${sDone}/${sTotal}` : ""
+      }
       case "flag":
         return ""
       case "extract":
