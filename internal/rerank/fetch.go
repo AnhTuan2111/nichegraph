@@ -61,12 +61,14 @@ func download(ctx context.Context, client *http.Client, f file, path string, pro
 		return fmt.Errorf("downloading %s: %s", f.name, resp.Status)
 	}
 
-	part := path + ".part"
-
-	out, err := os.OpenFile(part, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // In the models folder.
+	// A new file of a random name, created exclusively, so the download never writes through a name someone else
+	// placed (CodeRabbit on #59).
+	out, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.part")
 	if err != nil {
-		return fmt.Errorf("creating %s: %w", part, err)
+		return fmt.Errorf("creating the download of %s: %w", f.name, err)
 	}
+
+	part := out.Name()
 
 	hash := sha256.New()
 	n, copyErr := io.Copy(io.MultiWriter(out, hash), io.TeeReader(io.LimitReader(resp.Body, f.size+1), counter(progress)))

@@ -274,7 +274,10 @@ func TestDownloadChecksum(t *testing.T) {
 	err := download(t.Context(), srv.Client(), bad, filepath.Join(dir, "bad"), nil)
 	require.ErrorIs(t, err, ErrChecksum)
 	assert.NoFileExists(t, filepath.Join(dir, "bad"))
-	assert.NoFileExists(t, filepath.Join(dir, "bad.part"))
+
+	left, err := filepath.Glob(filepath.Join(dir, "bad*.part"))
+	require.NoError(t, err)
+	assert.Empty(t, left, "the partial download is removed")
 
 	var got int64
 	require.NoError(t, download(t.Context(), srv.Client(), good, filepath.Join(dir, "good"), func(n int64) { got += n }))
