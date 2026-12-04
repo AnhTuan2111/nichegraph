@@ -18,3 +18,4 @@ stays as written once dated; newer findings go in a newer note.
 | 2026-11-30 | [Reading public posts on each source](2026-11-30-reading-public-posts.md) |
 | 2026-12-02 | [Reading Voz](2026-12-02-reading-voz.md) |
 | 2026-12-02 | [A first answer in seconds](2026-12-02-a-first-answer-in-seconds.md) |
+| 2026-12-05 | [Local models for search](2026-12-05-local-models-for-search.md) |
