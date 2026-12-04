@@ -18,4 +18,4 @@ func beforeStart(cmd *exec.Cmd) {
 }
 
 // bindToApp has nothing left to do on Linux.
-func bindToApp(*exec.Cmd) error { return nil }
+func bindToApp(*exec.Cmd) (func(), error) { return func() {}, nil }

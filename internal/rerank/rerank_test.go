@@ -215,15 +215,16 @@ func TestDownloadStall(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	// A deadline of its own ends the test even if the watchdog does not (CodeRabbit on #59).
+	// A deadline of its own ends the test even if the watchdog does not; the watchdog cancels, the deadline would
+	// expire, so the error tells them apart (CodeRabbit on #59).
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	start := time.Now()
 	f := file{name: "m", url: srv.URL, size: 100}
 	err := download(ctx, srv.Client(), f, filepath.Join(t.TempDir(), "m"), nil)
-	require.Error(t, err)
-	assert.Less(t, time.Since(start), 5*time.Second)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Less(t, time.Since(start), 2*time.Second)
 }
 
 // A server that has ended is not asked: the next Score starts another.

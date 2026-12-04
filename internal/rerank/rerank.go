@@ -401,7 +401,8 @@ func startServer(ctx, life context.Context, server, modelPath string) (*child, e
 		return nil, fmt.Errorf("starting llama-server: %w", err)
 	}
 
-	if err := bindToApp(cmd); err != nil {
+	release, err := bindToApp(cmd)
+	if err != nil {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 
@@ -418,6 +419,7 @@ func startServer(ctx, life context.Context, server, modelPath string) (*child, e
 	stop := func() {
 		_ = cmd.Process.Kill()
 		<-exited
+		release()
 	}
 
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
