@@ -40,6 +40,9 @@ type Runs struct {
 	emit       Emitter
 	now        func() time.Time
 
+	// Scorer keeps the posts that help answer the question (issue #58); nil keeps every post.
+	Scorer run.Scorer
+
 	// ctx is the app's lifetime: closing the app cancels the Runs going.
 	ctx context.Context //nolint:containedctx // The app's lifetime, which every background Run follows.
 
@@ -150,7 +153,7 @@ func (r *Runs) start(topicID int64, question, runtimeName string) error {
 		}
 	}()
 
-	runner := &run.Runner{Store: r.store, Source: r.source, Runtime: rt, Events: hub, Now: r.now}
+	runner := &run.Runner{Store: r.store, Source: r.source, Runtime: rt, Events: hub, Now: r.now, Scorer: r.Scorer}
 
 	r.wg.Go(func() {
 		// The Run's error is recorded on the Run and sent as its last event; nothing else waits for it.

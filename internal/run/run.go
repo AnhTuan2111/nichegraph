@@ -66,6 +66,8 @@ type Runner struct {
 	Events *Hub
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+	// Scorer keeps the posts that help answer the question; nil keeps every post.
+	Scorer Scorer
 }
 
 // Run makes one Run of the question on the Topic and returns its id. A Run that fails keeps what it stored before
@@ -189,7 +191,7 @@ func (w *work) do(ctx context.Context) error {
 		return err
 	}
 
-	return w.extract(ctx, threads)
+	return w.extract(ctx, w.pick(ctx, threads))
 }
 
 // check reads page 1 of the Topic's threads again when the last check is older than recheckAfter, and deletes the

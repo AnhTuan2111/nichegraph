@@ -21,6 +21,7 @@ import (
 
 	"github.com/AnhTuan2111/nichegraph/internal/app"
 	"github.com/AnhTuan2111/nichegraph/internal/keyring"
+	"github.com/AnhTuan2111/nichegraph/internal/rerank"
 	"github.com/AnhTuan2111/nichegraph/internal/source/voz"
 	"github.com/AnhTuan2111/nichegraph/internal/store"
 	"github.com/AnhTuan2111/nichegraph/web"
@@ -98,6 +99,17 @@ func serve(ctx context.Context, st *store.Store) error {
 	emit := func(name string, data any) { wailsApp.Event.Emit(name, data) }
 	source := voz.New(&http.Client{Timeout: sourceTimeout}, voz.DefaultBaseURL, userAgent())
 	runs := app.NewRuns(ctx, st, source, emit, keyring.System{})
+
+	// The model that keeps the posts answering the question, and llama.cpp to run it, are downloaded on first use into
+	// the user's cache folder, as QMD keeps its models in ~/.cache/qmd/models (issue #58).
+	if cache, err := os.UserCacheDir(); err == nil {
+		local := rerank.New(ctx, filepath.Join(cache, "nichegraph", "models"), &http.Client{})
+		defer local.Close()
+
+		runs.Scorer = local
+	} else {
+		slog.Warn("no cache folder: every post goes to the extraction", slog.Any("error", err))
+	}
 
 	var window *application.WebviewWindow
 
